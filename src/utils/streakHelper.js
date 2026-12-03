@@ -1,5 +1,5 @@
 const storage = require('./storage');
-const { generateStreakBanner, getStreakTier, isMilestoneDay } = require('./streakCanvas');
+const { generateStreakBanner, getStreakTier, isMilestoneDay, isMilestoneRoleTagDay } = require('./streakCanvas');
 const { AttachmentBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 
 // Dedicated Leaderboard Channel & Milestone Role Configuration
@@ -643,18 +643,22 @@ async function handleMessageStreak(message, client = null) {
 
       // ============================================================
       // CELEBRATION & MILESTONE ROLE MENTION (Tanpa Embed untuk Tampilan Penuh)
+      // Tag role hanya muncul pada kelipatan 50 hari (50, 100, 150, dst.)
       // ============================================================
       if (isMilestone) {
-        // PENGUMUMAN MILESTONE SPESIAL DENGAN MENTION ROLE (teks ringkas tanpa emoji)
+        const shouldTagRole = isMilestoneRoleTagDay(streak.streakCount);
+        const roleMentionPrefix = shouldTagRole ? `<@&${STREAK_MILESTONE_ROLE_ID}>\n\n` : '';
         const milestoneContent =
-          `<@&${STREAK_MILESTONE_ROLE_ID}>\n\n` +
+          `${roleMentionPrefix}` +
           `◈ **MILESTONE ${streak.streakCount} HARI STREAK** — <@${streak.user1Id}> & <@${streak.user2Id}> · **${tier.tierLabel} • ${tier.name}**\n` +
           `> [+] **Jackpot:** **+${authorReward.dust} Stardust** & **+${authorReward.tickets} Tiket Gacha** untuk mereka berdua.`;
 
         await message.channel.send({
           content: milestoneContent,
           files: [attachment],
-          allowedMentions: { roles: [STREAK_MILESTONE_ROLE_ID] }
+          allowedMentions: shouldTagRole
+            ? { roles: [STREAK_MILESTONE_ROLE_ID], users: [streak.user1Id, streak.user2Id] }
+            : { roles: [], users: [streak.user1Id, streak.user2Id] }
         }).catch(err => console.warn('[Streak Milestone] Gagal kirim:', err.message));
       } else {
         // PENYALAAN NORMAL HARIAN (Full-width attachment, teks ringkas tanpa emoji)

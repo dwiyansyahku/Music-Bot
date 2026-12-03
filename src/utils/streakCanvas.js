@@ -159,13 +159,21 @@ const STREAK_TIERS = [
   }
 ];
 
-const STREAK_MILESTONES = [7, 14, 30, 50, 100, 200, 300, 365];
+const STREAK_MILESTONES = [7, 14, 30, 365];
 
 function isMilestoneDay(days) {
   const d = parseInt(days, 10) || 0;
   if (d <= 0) return false;
-  if (STREAK_MILESTONES.includes(d)) return true;
-  return d > 365 && d % 100 === 0;
+  if (d % 50 === 0) return true;
+  return STREAK_MILESTONES.includes(d);
+}
+
+/**
+ * Tag role pengumuman (@everyone-like role) hanya dipicu pada streak kelipatan 50 hari
+ */
+function isMilestoneRoleTagDay(days) {
+  const d = parseInt(days, 10) || 0;
+  return d > 0 && d % 50 === 0;
 }
 
 /**
@@ -666,6 +674,7 @@ module.exports = {
   formatDisplayName,
   wrapText,
   isMilestoneDay,
+  isMilestoneRoleTagDay,
   getStreakTier,
   generateStreakBanner
 };
