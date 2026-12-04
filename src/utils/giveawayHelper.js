@@ -14,8 +14,16 @@ const { generateGiveawayResultCanvas } = require('./giveawayCanvas');
 const activeTimers = new Map();
 // Lock agar giveaway yang sama tidak diproses ganda secara bersamaan
 const processingGiveaways = new Set();
-// Debounce edit pesan publik saat banyak peserta klik Join bersamaan
+// Throttle, serialisasi, & state cache untuk pembaruan pesan publik yang instan dan akurat
+const SYNC_COOLDOWN_MS = 1000;
 const pendingSyncTimers = new Map();
+const syncInFlight = new Set();
+const dirtySyncQueue = new Set();
+const syncRetryCounts = new Map();
+const lastSyncTimestamps = new Map();
+const lastSyncedCounts = new Map();
+const cachedMessageRefs = new Map();
+const startupSyncAttempted = new Set();
 
 const RETENTION_MS = 30 * 24 * 60 * 60 * 1000; // Simpan riwayat 30 hari
 const BESTI_MPRUY_ROLE_ID = '1396396538686607410';
@@ -92,7 +100,10 @@ function buildActiveContent(giveaway) {
     `• Penyelenggara: <@${giveaway.hostId}>`,
     `• Berakhir: <t:${endUnix}:R> (<t:${endUnix}:F>)`,
     `• Peserta: **${giveaway.participants.length}**`,
-    `• ID: \`${giveaway.id}\``
+    `• ID: \`${giveaway.id}\``,
+    '',
+    '*Cara ikut: klik tombol di bawah 1 kali untuk mendaftar (klik kembali jika ingin membatalkan).*',
+    '\u200b'
   );
 
   return lines.join('\n');
@@ -109,7 +120,8 @@ function buildEndedContent(giveaway, winnerIds) {
     `• Pemenang: ${winnerLine}`,
     `• Penyelenggara: <@${giveaway.hostId}>`,
     `• Total Peserta: **${giveaway.participants.length}**`,
-    `• ID: \`${giveaway.id}\``
+    `• ID: \`${giveaway.id}\``,
+    '\u200b'
   ];
 
   return lines.join('\n');
@@ -122,7 +134,8 @@ function buildCancelledContent(giveaway, cancelledById) {
     `• Penyelenggara: <@${giveaway.hostId}>`,
     `• Dibatalkan oleh: <@${cancelledById}>`,
     `• Peserta Terdaftar: **${giveaway.participants.length}**`,
-    `• ID: \`${giveaway.id}\``
+    `• ID: \`${giveaway.id}\``,
+    '\u200b'
   ];
 
   return lines.join('\n');
@@ -153,17 +166,39 @@ function buildGiveawayButtonRow(giveaway) {
 }
 
 /**
- * Perbarui pesan asli giveaway di channel (dengan debounce saat tombol ramai diklik).
+ * Perbarui pesan asli giveaway di channel (prioritaskan cache atau edit langsung by ID tanpa butuh ReadMessageHistory).
  */
-async function syncGiveawayMessageNow(guild, giveaway) {
-  if (!guild || !giveaway?.channelId || !giveaway?.messageId) return;
+async function syncGiveawayMessageNow(guild, giveaway, messageHint = null) {
+  if (!guild || !giveaway?.channelId || !giveaway?.messageId) return true;
+  const key = `${guild.id}_${giveaway.id}`;
   try {
-    const channel = guild.channels.cache.get(giveaway.channelId)
-      || await guild.channels.fetch(giveaway.channelId).catch(() => null);
-    if (!channel) return;
+    let msg = (messageHint && messageHint.id === giveaway.messageId)
+      ? messageHint
+      : null;
 
-    const msg = await channel.messages.fetch(giveaway.messageId).catch(() => null);
-    if (!msg) return;
+    if (!msg) {
+      const cachedMsg = cachedMessageRefs.get(key);
+      if (cachedMsg && cachedMsg.id === giveaway.messageId) {
+        msg = cachedMsg;
+      }
+    }
+
+    let channel = null;
+    if (!msg) {
+      channel = guild.channels.cache.get(giveaway.channelId)
+        || await guild.channels.fetch(giveaway.channelId).catch(() => null);
+      if (!channel) return true;
+
+      msg = channel.messages.cache?.get(giveaway.messageId) || null;
+    }
+
+    // Pastikan status giveaway belum berubah selama proses fetch async
+    if (giveaway.status === 'active') {
+      const { giveaway: latest } = findGiveaway(guild.id, giveaway.id);
+      if (!latest || latest.status !== 'active') {
+        return true;
+      }
+    }
 
     let content;
     if (giveaway.status === 'ended') {
@@ -174,28 +209,123 @@ async function syncGiveawayMessageNow(guild, giveaway) {
       content = buildActiveContent(giveaway);
     }
 
-    await msg.edit({
+    const payload = {
       content,
       embeds: [],
       components: [buildGiveawayButtonRow(giveaway)],
       allowedMentions: { parse: [] }
-    });
+    };
+
+    if (msg) {
+      const edited = await msg.edit(payload);
+      cachedMessageRefs.set(key, edited || msg);
+      return true;
+    }
+
+    if (typeof channel.messages?.edit === 'function') {
+      // Edit langsung berdasarkan ID pesan tanpa perlu fetch GET / ReadMessageHistory
+      const edited = await channel.messages.edit(giveaway.messageId, payload);
+      if (edited) cachedMessageRefs.set(key, edited);
+      return true;
+    }
+
+    const fetchedMsg = await channel.messages.fetch(giveaway.messageId).catch(() => null);
+    if (!fetchedMsg) return true;
+
+    const edited = await fetchedMsg.edit(payload);
+    cachedMessageRefs.set(key, edited || fetchedMsg);
+    return true;
   } catch (err) {
+    if (err.code === 10008 || err.code === 10003) {
+      cachedMessageRefs.delete(key);
+      return true;
+    }
     console.warn(`[Giveaway] Gagal update pesan ${giveaway.id}:`, err.message);
+    return false;
   }
 }
 
-function scheduleMessageSync(guild, giveawayId) {
+function scheduleMessageSync(guild, giveawayId, options = {}) {
+  const { immediate = false, messageHint = null, forceDelayMs = null } = options;
   const key = `${guild.id}_${giveawayId}`;
+
+  if (messageHint && messageHint.id) {
+    cachedMessageRefs.set(key, messageHint);
+  }
+
+  if (syncInFlight.has(key)) {
+    dirtySyncQueue.add(key);
+    return;
+  }
+
   if (pendingSyncTimers.has(key)) return;
+
+  const elapsed = Date.now() - (lastSyncTimestamps.get(key) || 0);
+  const remainingCooldown = Math.max(0, SYNC_COOLDOWN_MS - elapsed);
+
+  let delayMs;
+  if (typeof forceDelayMs === 'number') {
+    delayMs = Math.max(0, forceDelayMs);
+  } else if (immediate && elapsed >= SYNC_COOLDOWN_MS) {
+    delayMs = 0;
+  } else {
+    delayMs = remainingCooldown;
+  }
 
   const timer = setTimeout(async () => {
     pendingSyncTimers.delete(key);
+
     const { giveaway } = findGiveaway(guild.id, giveawayId);
-    if (giveaway && giveaway.status === 'active') {
-      await syncGiveawayMessageNow(guild, giveaway);
+    if (!giveaway || giveaway.status !== 'active') {
+      dirtySyncQueue.delete(key);
+      syncRetryCounts.delete(key);
+      return;
     }
-  }, 750);
+
+    if (syncInFlight.has(key)) {
+      dirtySyncQueue.add(key);
+      return;
+    }
+
+    syncInFlight.add(key);
+    const targetCount = giveaway.participants.length;
+    let ok = true;
+    try {
+      ok = await syncGiveawayMessageNow(guild, giveaway, messageHint);
+      if (ok) {
+        lastSyncTimestamps.set(key, Date.now());
+        lastSyncedCounts.set(key, targetCount);
+      } else if (!lastSyncedCounts.has(key)) {
+        lastSyncedCounts.set(key, -1);
+      }
+    } finally {
+      syncInFlight.delete(key);
+    }
+
+    const hadNewClicks = dirtySyncQueue.delete(key);
+    const { giveaway: latest } = findGiveaway(guild.id, giveawayId);
+    if (!latest || latest.status !== 'active') {
+      syncRetryCounts.delete(key);
+      return;
+    }
+
+    if (ok) {
+      syncRetryCounts.delete(key);
+      if (hadNewClicks || latest.participants.length !== targetCount) {
+        scheduleMessageSync(guild, giveawayId);
+      }
+    } else {
+      const retries = (syncRetryCounts.get(key) || 0) + 1;
+      if (retries <= 3) {
+        syncRetryCounts.set(key, retries);
+        scheduleMessageSync(guild, giveawayId, {
+          forceDelayMs: 1500 * retries
+        });
+      } else {
+        syncRetryCounts.delete(key);
+      }
+    }
+  }, delayMs);
 
   pendingSyncTimers.set(key, timer);
 }
@@ -212,6 +342,12 @@ function clearGiveawayTimers(guildId, giveawayId) {
     clearTimeout(syncT);
     pendingSyncTimers.delete(key);
   }
+  dirtySyncQueue.delete(key);
+  syncRetryCounts.delete(key);
+  lastSyncTimestamps.delete(key);
+  lastSyncedCounts.delete(key);
+  cachedMessageRefs.delete(key);
+  startupSyncAttempted.delete(key);
 }
 
 /**
@@ -391,6 +527,10 @@ async function createGiveaway({ client = null, guild, channel, hostUser, prize, 
   if (!Array.isArray(data[guild.id])) data[guild.id] = [];
   data[guild.id].push(giveaway);
   storage.write('giveaways', data);
+
+  const key = `${guild.id}_${giveaway.id}`;
+  cachedMessageRefs.set(key, sentMsg);
+  lastSyncedCounts.set(key, 0);
 
   if (client) {
     scheduleGiveawayTimeout(client, giveaway);
@@ -634,6 +774,11 @@ async function handleGiveawayButton(interaction) {
   }
 
   if (isJoin) {
+    const key = `${guild.id}_${giveaway.id}`;
+    if (interaction.message && interaction.message.id === giveaway.messageId) {
+      cachedMessageRefs.set(key, interaction.message);
+    }
+
     if (isUserJailed(guild.id, userId)) {
       return interaction.reply({
         content: 'Akun kamu sedang dalam status penahanan sehingga tidak dapat mengikuti giveaway.',
@@ -658,7 +803,71 @@ async function handleGiveawayButton(interaction) {
 
     giveaway.participants.push(userId);
     storage.write('giveaways', data);
-    scheduleMessageSync(guild, giveaway.id);
+
+    const now = Date.now();
+    const lastSync = lastSyncTimestamps.get(key) || 0;
+    const canDirectUpdate = !syncInFlight.has(key)
+      && !pendingSyncTimers.has(key)
+      && (now - lastSync) >= SYNC_COOLDOWN_MS;
+
+    if (canDirectUpdate) {
+      syncInFlight.add(key);
+      const targetCount = giveaway.participants.length;
+      const content = buildActiveContent(giveaway);
+      const components = [buildGiveawayButtonRow(giveaway)];
+      let updateSucceeded = false;
+
+      try {
+        await interaction.update({
+          content,
+          embeds: [],
+          components,
+          allowedMentions: { parse: [] }
+        });
+        updateSucceeded = true;
+        lastSyncTimestamps.set(key, Date.now());
+        lastSyncedCounts.set(key, targetCount);
+        syncRetryCounts.delete(key);
+      } catch (updateErr) {
+        if (!lastSyncedCounts.has(key)) {
+          lastSyncedCounts.set(key, -1);
+        }
+        console.warn(`[Giveaway] Direct interaction.update gagal untuk ${giveaway.id}:`, updateErr.message);
+      } finally {
+        syncInFlight.delete(key);
+      }
+
+      const hadNewClicks = dirtySyncQueue.delete(key);
+      const { giveaway: latest } = findGiveaway(guild.id, giveaway.id);
+      if (latest && latest.status === 'active') {
+        if (!updateSucceeded) {
+          scheduleMessageSync(guild, giveaway.id, {
+            immediate: true,
+            messageHint: interaction.message || null
+          });
+        } else if (hadNewClicks || latest.participants.length !== targetCount) {
+          scheduleMessageSync(guild, giveaway.id, {
+            messageHint: interaction.message || null
+          });
+        }
+      }
+
+      const confirmContent = `Partisipasi kamu dalam giveaway **${giveaway.prize}** telah tercatat.`;
+      if (interaction.replied || interaction.deferred) {
+        return interaction.followUp({
+          content: confirmContent,
+          flags: MessageFlags.Ephemeral
+        }).catch(() => {});
+      }
+      return interaction.reply({
+        content: confirmContent,
+        flags: MessageFlags.Ephemeral
+      }).catch(() => {});
+    }
+
+    scheduleMessageSync(guild, giveaway.id, {
+      messageHint: interaction.message || null
+    });
 
     return interaction.reply({
       content: `Partisipasi kamu dalam giveaway **${giveaway.prize}** telah tercatat.`,
@@ -677,12 +886,82 @@ async function handleGiveawayButton(interaction) {
 
   giveaway.participants.splice(idx, 1);
   storage.write('giveaways', data);
-  scheduleMessageSync(guild, giveaway.id);
+  scheduleMessageSync(guild, giveaway.id, { immediate: true });
 
   return interaction.update({
     content: `Partisipasi kamu dalam giveaway **${giveaway.prize}** telah dibatalkan.`,
     components: []
   });
+}
+
+/**
+ * Verifikasi dan sinkronkan pesan giveaway aktif bila jumlah peserta atau format pesan belum sesuai data tersimpan.
+ */
+async function verifyAndSyncActiveMessage(client, guildId, gw) {
+  const key = `${guildId}_${gw.id}`;
+  startupSyncAttempted.add(key);
+
+  if (syncInFlight.has(key) || pendingSyncTimers.has(key)) return;
+
+  try {
+    const guild = client.guilds.cache.get(guildId)
+      || await client.guilds.fetch(guildId).catch(() => null);
+    if (!guild || !gw.channelId || !gw.messageId) return;
+
+    const channel = guild.channels.cache.get(gw.channelId)
+      || await guild.channels.fetch(gw.channelId).catch(() => null);
+    if (!channel) return;
+
+    const msg = cachedMessageRefs.get(key)
+      || channel.messages.cache?.get(gw.messageId)
+      || await channel.messages.fetch(gw.messageId).catch(() => null);
+
+    if (msg) {
+      cachedMessageRefs.set(key, msg);
+    }
+
+    const { giveaway: latest } = findGiveaway(guildId, gw.id);
+    if (!latest || latest.status !== 'active') return;
+    if (syncInFlight.has(key) || pendingSyncTimers.has(key)) return;
+
+    const expectedCount = latest.participants.length;
+    const countMatch = typeof msg?.content === 'string'
+      ? msg.content.match(/•\s*Peserta:\s*\*\*(\d+)\*\*/)
+      : null;
+    const displayedCount = countMatch ? Number(countMatch[1]) : null;
+    const buttonLabel = msg?.components?.[0]?.components?.[0]?.label || null;
+    const expectedLabel = `Ikut Giveaway (${expectedCount})`;
+    const hasInstruction = typeof msg?.content === 'string' && msg.content.includes('*Cara ikut:');
+
+    // Jika pesan belum bisa di-fetch (mis. tanpa ReadMessageHistory) atau tampilannya tertinggal, sinkronkan langsung
+    if (!msg || displayedCount !== expectedCount || buttonLabel !== expectedLabel || !hasInstruction) {
+      syncInFlight.add(key);
+      let ok = false;
+      try {
+        ok = await syncGiveawayMessageNow(guild, latest, msg || null);
+        if (ok) {
+          lastSyncTimestamps.set(key, Date.now());
+          lastSyncedCounts.set(key, expectedCount);
+        } else if (!lastSyncedCounts.has(key)) {
+          lastSyncedCounts.set(key, -1);
+        }
+      } finally {
+        syncInFlight.delete(key);
+      }
+
+      const hadNewClicks = dirtySyncQueue.delete(key);
+      const { giveaway: afterSync } = findGiveaway(guildId, gw.id);
+      if (afterSync && afterSync.status === 'active') {
+        if (!ok || hadNewClicks || afterSync.participants.length !== expectedCount) {
+          scheduleMessageSync(guild, gw.id, { messageHint: msg || null });
+        }
+      }
+    } else {
+      lastSyncedCounts.set(key, expectedCount);
+    }
+  } catch (err) {
+    console.warn(`[Giveaway Startup] Gagal verifikasi pesan ${gw.id}:`, err.message);
+  }
 }
 
 /**
@@ -716,10 +995,21 @@ async function initGiveawayScheduler(client) {
   if (modified) {
     storage.write('giveaways', data);
   }
+
+  // Sinkronkan pesan giveaway aktif yang tertinggal saat bot sempat offline/restart
+  const refreshed = getAllGiveaways();
+  for (const [guildId, list] of Object.entries(refreshed)) {
+    if (!Array.isArray(list)) continue;
+    for (const gw of list) {
+      if (gw.status === 'active' && Date.now() < gw.endAt) {
+        await verifyAndSyncActiveMessage(client, guildId, gw);
+      }
+    }
+  }
 }
 
 /**
- * Pemeriksaan berkala tiap menit (backup dari setTimeout + pembersihan riwayat lama).
+ * Pemeriksaan berkala tiap menit (backup dari setTimeout + sinkronisasi pesan tertinggal + pembersihan riwayat lama).
  */
 async function checkGiveawaysScheduler(client) {
   const data = getAllGiveaways();
@@ -730,10 +1020,27 @@ async function checkGiveawaysScheduler(client) {
     if (!Array.isArray(list)) continue;
 
     for (const gw of list) {
-      if (gw.status === 'active' && now >= gw.endAt) {
+      if (gw.status !== 'active') continue;
+
+      if (now >= gw.endAt) {
         await finalizeGiveaway(client, guildId, gw.id, { isManualEnd: false }).catch(err => {
           console.error(`[Giveaway Scheduler] Gagal proses ${gw.id}:`, err.message);
         });
+        continue;
+      }
+
+      const key = `${guildId}_${gw.id}`;
+      const lastCount = lastSyncedCounts.get(key);
+      if (typeof lastCount === 'number' && lastCount !== gw.participants.length) {
+        if (!syncInFlight.has(key) && !pendingSyncTimers.has(key)) {
+          const guild = client.guilds.cache.get(guildId)
+            || await client.guilds.fetch(guildId).catch(() => null);
+          if (guild) {
+            scheduleMessageSync(guild, gw.id, { immediate: true });
+          }
+        }
+      } else if (!startupSyncAttempted.has(key)) {
+        await verifyAndSyncActiveMessage(client, guildId, gw);
       }
     }
 
@@ -744,6 +1051,11 @@ async function checkGiveawaysScheduler(client) {
     });
 
     if (retained.length !== list.length) {
+      for (const gw of list) {
+        if (!retained.includes(gw)) {
+          clearGiveawayTimers(guildId, gw.id);
+        }
+      }
       data[guildId] = retained;
       cleaned = true;
     }
