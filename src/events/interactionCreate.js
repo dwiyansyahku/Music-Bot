@@ -1235,11 +1235,7 @@ module.exports = {
     }
 
     // ====== Giveaway Participation Buttons ======
-    if (interaction.isButton() && (
-      interaction.customId.startsWith('gw_join_')
-      || interaction.customId.startsWith('gw_leave_')
-      || interaction.customId.startsWith('gw_stay_')
-    )) {
+    if (interaction.isButton() && (interaction.customId.startsWith('gw_join_') || interaction.customId.startsWith('gw_leave_') || interaction.customId.startsWith('gw_stay_'))) {
       try {
         const { handleGiveawayButton } = require('../utils/giveawayHelper');
         await handleGiveawayButton(interaction);
