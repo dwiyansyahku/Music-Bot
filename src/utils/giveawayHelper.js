@@ -103,6 +103,7 @@ function buildActiveContent(giveaway) {
     `• ID: \`${giveaway.id}\``,
     '',
     '*Cara ikut: klik tombol di bawah 1 kali untuk mendaftar (klik kembali jika ingin membatalkan).*',
+    '> ⚠️ **Peringatan:** Dilarang menggunakan multiakun. Peserta yang terbukti memakai lebih dari 1 akun akan didiskualifikasi.',
     '\u200b'
   );
 
@@ -747,9 +748,10 @@ async function handleGiveawayButton(interaction) {
 
   const isJoin = interaction.customId.startsWith('gw_join_');
   const isLeave = interaction.customId.startsWith('gw_leave_');
-  if (!isJoin && !isLeave) return;
+  const isStay = interaction.customId.startsWith('gw_stay_');
+  if (!isJoin && !isLeave && !isStay) return;
 
-  const giveawayId = interaction.customId.replace(isJoin ? 'gw_join_' : 'gw_leave_', '');
+  const giveawayId = interaction.customId.replace(/^gw_(?:join|leave|stay)_/, '');
   const userId = interaction.user.id;
   const { data, giveaway } = findGiveaway(guild.id, giveawayId);
 
@@ -761,7 +763,7 @@ async function handleGiveawayButton(interaction) {
   }
 
   if (giveaway.status !== 'active' || Date.now() >= giveaway.endAt) {
-    if (isLeave) {
+    if (isLeave || isStay) {
       return interaction.update({
         content: 'Giveaway ini sudah berakhir atau dibatalkan.',
         components: []
@@ -770,6 +772,16 @@ async function handleGiveawayButton(interaction) {
     return interaction.reply({
       content: 'Giveaway ini sudah berakhir atau dibatalkan.',
       flags: MessageFlags.Ephemeral
+    });
+  }
+
+  if (isStay) {
+    const stillRegistered = giveaway.participants.includes(userId);
+    return interaction.update({
+      content: stillRegistered
+        ? `Partisipasi kamu dalam giveaway **${giveaway.prize}** tetap aktif.`
+        : 'Kamu belum terdaftar dalam giveaway ini.',
+      components: []
     });
   }
 
@@ -787,22 +799,32 @@ async function handleGiveawayButton(interaction) {
     }
 
     if (giveaway.participants.includes(userId)) {
-      const leaveRow = new ActionRowBuilder().addComponents(
+      const confirmCancelRow = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
           .setCustomId(`gw_leave_${giveaway.id}`)
-          .setLabel('Batalkan Partisipasi')
+          .setLabel('Ya, Batalkan')
+          .setStyle(ButtonStyle.Danger),
+        new ButtonBuilder()
+          .setCustomId(`gw_stay_${giveaway.id}`)
+          .setLabel('Tidak, Tetap Ikut')
           .setStyle(ButtonStyle.Secondary)
       );
 
       return interaction.reply({
-        content: `Kamu sudah terdaftar dalam giveaway **${giveaway.prize}** (ID: \`${giveaway.id}\`).`,
-        components: [leaveRow],
+        content:
+          `Kamu sudah terdaftar dalam giveaway **${giveaway.prize}** (ID: \`${giveaway.id}\`).\n` +
+          `Apakah kamu ingin membatalkan partisipasi?`,
+        components: [confirmCancelRow],
         flags: MessageFlags.Ephemeral
       });
     }
 
     giveaway.participants.push(userId);
     storage.write('giveaways', data);
+
+    const confirmContent =
+      `Partisipasi kamu dalam giveaway **${giveaway.prize}** telah tercatat.\n\n` +
+      `> ⚠️ **Peringatan:** Dilarang menggunakan multiakun. Peserta yang terbukti memakai lebih dari 1 akun akan didiskualifikasi.`;
 
     const now = Date.now();
     const lastSync = lastSyncTimestamps.get(key) || 0;
@@ -852,7 +874,6 @@ async function handleGiveawayButton(interaction) {
         }
       }
 
-      const confirmContent = `Partisipasi kamu dalam giveaway **${giveaway.prize}** telah tercatat.`;
       if (interaction.replied || interaction.deferred) {
         return interaction.followUp({
           content: confirmContent,
@@ -870,7 +891,7 @@ async function handleGiveawayButton(interaction) {
     });
 
     return interaction.reply({
-      content: `Partisipasi kamu dalam giveaway **${giveaway.prize}** telah tercatat.`,
+      content: confirmContent,
       flags: MessageFlags.Ephemeral
     });
   }
@@ -932,9 +953,10 @@ async function verifyAndSyncActiveMessage(client, guildId, gw) {
     const buttonLabel = msg?.components?.[0]?.components?.[0]?.label || null;
     const expectedLabel = `Ikut Giveaway (${expectedCount})`;
     const hasInstruction = typeof msg?.content === 'string' && msg.content.includes('*Cara ikut:');
+    const hasMultiAccountAlert = typeof msg?.content === 'string' && msg.content.includes('Dilarang menggunakan multiakun');
 
     // Jika pesan belum bisa di-fetch (mis. tanpa ReadMessageHistory) atau tampilannya tertinggal, sinkronkan langsung
-    if (!msg || displayedCount !== expectedCount || buttonLabel !== expectedLabel || !hasInstruction) {
+    if (!msg || displayedCount !== expectedCount || buttonLabel !== expectedLabel || !hasInstruction || !hasMultiAccountAlert) {
       syncInFlight.add(key);
       let ok = false;
       try {
