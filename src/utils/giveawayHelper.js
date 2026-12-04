@@ -102,7 +102,7 @@ function buildActiveContent(giveaway) {
     `• Peserta: **${giveaway.participants.length}**`,
     `• ID: \`${giveaway.id}\``,
     '',
-    '*Cara ikut: klik tombol di bawah 1 kali untuk mendaftar (klik kembali jika ingin membatalkan).*',
+    '*Cara ikut: klik tombol di bawah 1 kali untuk mendaftar.*',
     '*Peringatan: Dilarang menggunakan multi-akun / akun ganda dalam mengikuti giveaway.*',
     '\u200b'
   );
@@ -481,7 +481,7 @@ async function sendGiveawayResultAnnouncement({ guild, channel, giveaway, winner
       users: []
     },
     ...(giveaway.messageId ? { reply: { messageReference: giveaway.messageId, failIfNotExists: false } } : {})
-  }).catch(() => {});
+  }).catch(() => { });
 }
 
 /**
@@ -543,7 +543,7 @@ async function createGiveaway({ client = null, guild, channel, hostUser, prize, 
         `• Hadiah: ${giveaway.prize}\n` +
         `• Durasi: ${durationHours} jam\n` +
         `• Jumlah Pemenang: ${winnerCount}`
-    }).catch(() => {});
+    }).catch(() => { });
   }
 
   return { giveaway, message: sentMsg };
@@ -616,7 +616,7 @@ async function finalizeGiveaway(client, guildId, giveawayId, { triggeredBy = nul
         `• Hadiah: ${giveaway.prize}\n` +
         `• Total Peserta: ${giveaway.participants.length}\n` +
         `• Pemenang: ${pickedWinners.length > 0 ? pickedWinners.map(w => `<@${w.id}>`).join(', ') : 'Tidak ada'}`
-    }).catch(() => {});
+    }).catch(() => { });
 
     return { success: true, giveaway, winners: pickedWinners };
   } finally {
@@ -661,7 +661,7 @@ async function cancelGiveaway(client, guildId, giveawayId, actorUser) {
           `Giveaway \`${giveaway.id}\` dibatalkan.\n` +
           `• Hadiah: ${giveaway.prize}\n` +
           `• Peserta Terdaftar: ${giveaway.participants.length}`
-      }).catch(() => {});
+      }).catch(() => { });
     }
 
     return { success: true, giveaway };
@@ -731,7 +731,7 @@ async function rerollGiveaway(client, guildId, giveawayId, rerollCount = null, a
         `Giveaway \`${giveaway.id}\` diundi ulang.\n` +
         `• Hadiah: ${giveaway.prize}\n` +
         `• Pemenang Baru: ${newWinners.map(w => `<@${w.id}>`).join(', ')}`
-    }).catch(() => {});
+    }).catch(() => { });
 
     return { success: true, giveaway, winners: newWinners };
   } finally {
@@ -747,7 +747,7 @@ function buildJoinConfirmContent(prize) {
 }
 
 /**
- * Handler tombol interaksi giveaway (Join tanpa double + konfirmasi Batal Partisipasi ephemeral).
+ * Handler tombol interaksi giveaway (Join 1x tanpa double).
  */
 async function handleGiveawayButton(interaction) {
   const guild = interaction.guild;
@@ -783,137 +783,104 @@ async function handleGiveawayButton(interaction) {
     });
   }
 
-  if (isStay) {
+  // Fallback aman jika ada pesan ephemeral lama yang masih terbuka
+  if (isLeave || isStay) {
     return interaction.update({
-      content: `Partisipasi kamu dalam giveaway **${giveaway.prize}** tetap dipertahankan.`,
+      content: `Partisipasi kamu dalam giveaway **${giveaway.prize}** tetap tercatat.`,
       components: []
     });
   }
 
-  if (isJoin) {
-    const key = `${guild.id}_${giveaway.id}`;
-    if (interaction.message && interaction.message.id === giveaway.messageId) {
-      cachedMessageRefs.set(key, interaction.message);
-    }
+  const key = `${guild.id}_${giveaway.id}`;
+  if (interaction.message && interaction.message.id === giveaway.messageId) {
+    cachedMessageRefs.set(key, interaction.message);
+  }
 
-    if (isUserJailed(guild.id, userId)) {
-      return interaction.reply({
-        content: 'Akun kamu sedang dalam status penahanan sehingga tidak dapat mengikuti giveaway.',
-        flags: MessageFlags.Ephemeral
-      });
-    }
-
-    if (giveaway.participants.includes(userId)) {
-      const confirmRow = new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setCustomId(`gw_leave_${giveaway.id}`)
-          .setLabel('Ya, Batalkan Partisipasi')
-          .setStyle(ButtonStyle.Danger),
-        new ButtonBuilder()
-          .setCustomId(`gw_stay_${giveaway.id}`)
-          .setLabel('Tidak, Tetap Ikut')
-          .setStyle(ButtonStyle.Secondary)
-      );
-
-      return interaction.reply({
-        content:
-          `Kamu sudah terdaftar dalam giveaway **${giveaway.prize}** (ID: \`${giveaway.id}\`).\n` +
-          `Apakah kamu ingin membatalkan partisipasi?`,
-        components: [confirmRow],
-        flags: MessageFlags.Ephemeral
-      });
-    }
-
-    giveaway.participants.push(userId);
-    storage.write('giveaways', data);
-
-    const confirmContent = buildJoinConfirmContent(giveaway.prize);
-    const now = Date.now();
-    const lastSync = lastSyncTimestamps.get(key) || 0;
-    const canDirectUpdate = !syncInFlight.has(key)
-      && !pendingSyncTimers.has(key)
-      && (now - lastSync) >= SYNC_COOLDOWN_MS;
-
-    if (canDirectUpdate) {
-      syncInFlight.add(key);
-      const targetCount = giveaway.participants.length;
-      const content = buildActiveContent(giveaway);
-      const components = [buildGiveawayButtonRow(giveaway)];
-      let updateSucceeded = false;
-
-      try {
-        await interaction.update({
-          content,
-          embeds: [],
-          components,
-          allowedMentions: { parse: [] }
-        });
-        updateSucceeded = true;
-        lastSyncTimestamps.set(key, Date.now());
-        lastSyncedCounts.set(key, targetCount);
-        syncRetryCounts.delete(key);
-      } catch (updateErr) {
-        if (!lastSyncedCounts.has(key)) {
-          lastSyncedCounts.set(key, -1);
-        }
-        console.warn(`[Giveaway] Direct interaction.update gagal untuk ${giveaway.id}:`, updateErr.message);
-      } finally {
-        syncInFlight.delete(key);
-      }
-
-      const hadNewClicks = dirtySyncQueue.delete(key);
-      const { giveaway: latest } = findGiveaway(guild.id, giveaway.id);
-      if (latest && latest.status === 'active') {
-        if (!updateSucceeded) {
-          scheduleMessageSync(guild, giveaway.id, {
-            immediate: true,
-            messageHint: interaction.message || null
-          });
-        } else if (hadNewClicks || latest.participants.length !== targetCount) {
-          scheduleMessageSync(guild, giveaway.id, {
-            messageHint: interaction.message || null
-          });
-        }
-      }
-
-      if (interaction.replied || interaction.deferred) {
-        return interaction.followUp({
-          content: confirmContent,
-          flags: MessageFlags.Ephemeral
-        }).catch(() => {});
-      }
-      return interaction.reply({
-        content: confirmContent,
-        flags: MessageFlags.Ephemeral
-      }).catch(() => {});
-    }
-
-    scheduleMessageSync(guild, giveaway.id, {
-      messageHint: interaction.message || null
-    });
-
+  if (isUserJailed(guild.id, userId)) {
     return interaction.reply({
-      content: confirmContent,
+      content: 'Akun kamu sedang dalam status penahanan sehingga tidak dapat mengikuti giveaway.',
       flags: MessageFlags.Ephemeral
     });
   }
 
-  // Handle gw_leave_
-  const idx = giveaway.participants.indexOf(userId);
-  if (idx === -1) {
-    return interaction.update({
-      content: 'Kamu sudah tidak terdaftar dalam giveaway ini.',
-      components: []
+  if (giveaway.participants.includes(userId)) {
+    return interaction.reply({
+      content: `Kamu sudah terdaftar dalam giveaway **${giveaway.prize}** (ID: \`${giveaway.id}\`).`,
+      flags: MessageFlags.Ephemeral
     });
   }
 
-  giveaway.participants.splice(idx, 1);
+  giveaway.participants.push(userId);
   storage.write('giveaways', data);
-  scheduleMessageSync(guild, giveaway.id, { immediate: true });
 
-  return interaction.update({
-    content: `Partisipasi kamu dalam giveaway **${giveaway.prize}** telah dibatalkan.`,
-    components: []
+  const confirmContent = buildJoinConfirmContent(giveaway.prize);
+  const now = Date.now();
+  const lastSync = lastSyncTimestamps.get(key) || 0;
+  const canDirectUpdate = !syncInFlight.has(key)
+    && !pendingSyncTimers.has(key)
+    && (now - lastSync) >= SYNC_COOLDOWN_MS;
+
+  if (canDirectUpdate) {
+    syncInFlight.add(key);
+    const targetCount = giveaway.participants.length;
+    const content = buildActiveContent(giveaway);
+    const components = [buildGiveawayButtonRow(giveaway)];
+    let updateSucceeded = false;
+
+    try {
+      await interaction.update({
+        content,
+        embeds: [],
+        components,
+        allowedMentions: { parse: [] }
+      });
+      updateSucceeded = true;
+      lastSyncTimestamps.set(key, Date.now());
+      lastSyncedCounts.set(key, targetCount);
+      syncRetryCounts.delete(key);
+    } catch (updateErr) {
+      if (!lastSyncedCounts.has(key)) {
+        lastSyncedCounts.set(key, -1);
+      }
+      console.warn(`[Giveaway] Direct interaction.update gagal untuk ${giveaway.id}:`, updateErr.message);
+    } finally {
+      syncInFlight.delete(key);
+    }
+
+    const hadNewClicks = dirtySyncQueue.delete(key);
+    const { giveaway: latest } = findGiveaway(guild.id, giveaway.id);
+    if (latest && latest.status === 'active') {
+      if (!updateSucceeded) {
+        scheduleMessageSync(guild, giveaway.id, {
+          immediate: true,
+          messageHint: interaction.message || null
+        });
+      } else if (hadNewClicks || latest.participants.length !== targetCount) {
+        scheduleMessageSync(guild, giveaway.id, {
+          messageHint: interaction.message || null
+        });
+      }
+    }
+
+    if (interaction.replied || interaction.deferred) {
+      return interaction.followUp({
+        content: confirmContent,
+        flags: MessageFlags.Ephemeral
+      }).catch(() => { });
+    }
+    return interaction.reply({
+      content: confirmContent,
+      flags: MessageFlags.Ephemeral
+    }).catch(() => { });
+  }
+
+  scheduleMessageSync(guild, giveaway.id, {
+    messageHint: interaction.message || null
+  });
+
+  return interaction.reply({
+    content: confirmContent,
+    flags: MessageFlags.Ephemeral
   });
 }
 
@@ -955,7 +922,7 @@ async function verifyAndSyncActiveMessage(client, guildId, gw) {
     const buttonLabel = msg?.components?.[0]?.components?.[0]?.label || null;
     const expectedLabel = `Ikut Giveaway (${expectedCount})`;
     const hasInstruction = typeof msg?.content === 'string'
-      && msg.content.includes('*Cara ikut:')
+      && msg.content.includes('*Cara ikut: klik tombol di bawah 1 kali untuk mendaftar.*')
       && msg.content.includes('Dilarang menggunakan multi-akun');
 
     // Jika pesan belum bisa di-fetch (mis. tanpa ReadMessageHistory) atau tampilannya tertinggal, sinkronkan langsung
