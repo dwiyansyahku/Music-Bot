@@ -27,6 +27,15 @@ module.exports = {
       console.warn('[ready] Gagal inisialisasi invite tracker:', err.message);
     });
 
+    try {
+      const { initGiveawayScheduler } = require('../utils/giveawayHelper');
+      initGiveawayScheduler(client).catch(err => {
+        console.warn('[ready] Gagal inisialisasi giveaway scheduler:', err.message);
+      });
+    } catch (gwInitErr) {
+      console.warn('[ready] Gagal memuat giveaway scheduler:', gwInitErr.message);
+    }
+
     // =============================================
     // SAWERIA WEBHOOK SERVER INITIALIZATION
     // =============================================
@@ -504,6 +513,14 @@ module.exports = {
         }
       } catch (jailSchedErr) {
         console.error('[Jail Scheduler Error]:', jailSchedErr.message);
+      }
+
+      // ====== 10. GIVEAWAY SCHEDULER ======
+      try {
+        const { checkGiveawaysScheduler } = require('../utils/giveawayHelper');
+        await checkGiveawaysScheduler(client);
+      } catch (gwSchedErr) {
+        console.error('[Giveaway Scheduler Error]:', gwSchedErr.message);
       }
 
     }, 60 * 1000); // cek setiap 60 detik

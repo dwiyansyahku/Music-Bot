@@ -34,6 +34,19 @@ module.exports = {
       } catch (_) { }
     }
 
+    // ====== Autocomplete ======
+    if (interaction.isAutocomplete()) {
+      const command = client.commands.get(interaction.commandName);
+      if (!command || typeof command.autocomplete !== 'function') return;
+
+      try {
+        await command.autocomplete(interaction, client);
+      } catch (error) {
+        console.error(`[AutocompleteError] /${interaction.commandName}:`, error.message);
+      }
+      return;
+    }
+
     // ====== Slash Commands ======
     if (interaction.isChatInputCommand()) {
       const command = client.commands.get(interaction.commandName);
@@ -1219,6 +1232,17 @@ module.exports = {
         embeds: [],
         components: []
       });
+    }
+
+    // ====== Giveaway Participation Buttons ======
+    if (interaction.isButton() && (interaction.customId.startsWith('gw_join_') || interaction.customId.startsWith('gw_leave_'))) {
+      try {
+        const { handleGiveawayButton } = require('../utils/giveawayHelper');
+        await handleGiveawayButton(interaction);
+      } catch (err) {
+        await safeErrorReply(err, 'Gagal memproses partisipasi giveaway.');
+      }
+      return;
     }
   },
 };
