@@ -425,6 +425,14 @@ module.exports = {
           await interaction.deferReply({ flags: MessageFlags.Ephemeral });
           const { executeGachaLimiteds } = require('../commands/gacha');
           return await executeGachaLimiteds(interaction, client);
+        } else if (action.startsWith('lim_tab:')) {
+          const [, tierFilter, pageStr] = action.split(':');
+          const { executeGachaLimiteds } = require('../commands/gacha');
+          return await executeGachaLimiteds(interaction, client, null, tierFilter, Number(pageStr) || 1, { isUpdate: true, explicitPage: true });
+        } else if (action.startsWith('lim_page:')) {
+          const [, tierFilter, pageStr] = action.split(':');
+          const { executeGachaLimiteds } = require('../commands/gacha');
+          return await executeGachaLimiteds(interaction, client, null, tierFilter, Number(pageStr) || 1, { isUpdate: true, explicitPage: true });
         } else if (action.startsWith('lim:')) {
           const relicKey = action.replace('lim:', '');
           await interaction.deferReply({ flags: MessageFlags.Ephemeral });
@@ -475,6 +483,9 @@ module.exports = {
         } else if (action === 'album') {
           await interaction.deferReply({ flags: MessageFlags.Ephemeral });
           return await executeGachaAlbum(interaction);
+        } else if (action.startsWith('album_page:')) {
+          const [, tierName, pageStr] = action.split(':');
+          return await executeGachaAlbum(interaction, tierName, Number(pageStr) || 1, { isUpdate: true });
         } else if (action === 'rates') {
           await interaction.deferReply({ flags: MessageFlags.Ephemeral });
           return await executeGachaRates(interaction);
@@ -534,6 +545,35 @@ module.exports = {
         return safeErrorReply(rainErr, 'Gagal memproses klaim Hujan Stardust.');
       }
       return;
+    }
+
+    // ====== Select Menu Interaction (Album Koleksi & Relik Limited) ======
+    if (interaction.isStringSelectMenu() && interaction.customId.startsWith('gacha_album_tier:')) {
+      const targetUserId = interaction.customId.split(':')[1];
+      if (targetUserId && interaction.user.id !== targetUserId) {
+        return interaction.reply({
+          content: 'Hanya pemilik album ini yang dapat mengganti halaman. Klik tombol **Album Koleksi** untuk membuka albummu sendiri.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+      const { executeGachaAlbum } = require('../commands/gacha');
+      try {
+        const selectedTier = interaction.values[0];
+        return await executeGachaAlbum(interaction, selectedTier, 1, { isUpdate: true });
+      } catch (albumErr) {
+        return safeErrorReply(albumErr, 'Gagal membuka halaman album relik.');
+      }
+    }
+
+    if (interaction.isStringSelectMenu() && interaction.customId.startsWith('gacha_lim_select:')) {
+      const [, tierFilter, pageStr] = interaction.customId.split(':');
+      const { executeGachaLimiteds } = require('../commands/gacha');
+      try {
+        const selectedRelicId = interaction.values[0];
+        return await executeGachaLimiteds(interaction, client, selectedRelicId, tierFilter, Number(pageStr) || 1, { isUpdate: true, explicitPage: true });
+      } catch (limErr) {
+        return safeErrorReply(limErr, 'Gagal memuat detail Relik Limited.');
+      }
     }
 
     // ====== Select Menu Interaction (Toko Relik & Stardust) ======
@@ -1202,9 +1242,48 @@ module.exports = {
       }
     }
 
+    // ====== Streak Global Leaderboard Top 10 Dropdown (Visible Sendiri) ======
+    if (interaction.isStringSelectMenu() && interaction.customId === 'streak_lb_view') {
+      try {
+        const { buildLeaderboardDropdownEmbed, STREAK_LEADERBOARD_GUILD_ID } = require('../utils/streakHelper');
+        const viewType = interaction.values?.[0] || 'all_top10';
+        const targetGuildId = interaction.guildId || STREAK_LEADERBOARD_GUILD_ID;
+        const embed = buildLeaderboardDropdownEmbed(viewType, interaction.user.id, targetGuildId);
+
+        const refreshRow = new ActionRowBuilder().addComponents(
+          new ButtonBuilder()
+            .setCustomId(`streak_lb_refresh_${viewType}`)
+            .setLabel('Perbarui Data')
+            .setStyle(ButtonStyle.Secondary)
+        );
+
+        return interaction.reply({
+          embeds: [embed],
+          components: [refreshRow],
+          flags: MessageFlags.Ephemeral
+        });
+      } catch (err) {
+        await safeErrorReply(err, 'Gagal membuka papan peringkat Top 10.');
+      }
+      return;
+    }
+
+    if (interaction.isButton() && interaction.customId.startsWith('streak_lb_refresh_')) {
+      try {
+        const { buildLeaderboardDropdownEmbed, STREAK_LEADERBOARD_GUILD_ID } = require('../utils/streakHelper');
+        const viewType = interaction.customId.replace('streak_lb_refresh_', '');
+        const targetGuildId = interaction.guildId || STREAK_LEADERBOARD_GUILD_ID;
+        const embed = buildLeaderboardDropdownEmbed(viewType, interaction.user.id, targetGuildId);
+        return interaction.update({ embeds: [embed] });
+      } catch (err) {
+        await safeErrorReply(err, 'Gagal memperbarui daftar peringkat.');
+      }
+      return;
+    }
+
     // ====== Streak Revive Button ======
     if (interaction.isButton() && interaction.customId.startsWith('streak_revive_')) {
-      const { reviveStreak } = require('../utils/streakHelper');
+      const { reviveStreak, syncRevivedBrokenNotice, buildServerJumpUrl } = require('../utils/streakHelper');
       const pairKey = interaction.customId.replace('streak_revive_', '');
 
       await interaction.deferUpdate();
@@ -1217,7 +1296,23 @@ module.exports = {
         if (res.reason === 'NO_REVIVES_LEFT') {
           return interaction.followUp({ content: '[!] Kuota pemulihan bulan ini sudah habis (0/5).', flags: MessageFlags.Ephemeral });
         }
-        return interaction.followUp({ content: '[!] Gagal memulihkan streak atau streak sudah aktif kembali.', flags: MessageFlags.Ephemeral });
+        if (res.reason === 'ALREADY_ACTIVE') {
+          if (!interaction.guild && res.streak) {
+            const existingUrl = interaction.message?.components
+              ?.flatMap(r => r.components || [])
+              .map(c => c.url || c.data?.url)
+              .find(Boolean);
+            const serverUrl = existingUrl || buildServerJumpUrl(res.streak.guildId, res.streak.lastChannelId);
+            const linkOnlyRow = serverUrl
+              ? [new ActionRowBuilder().addComponents(
+                  new ButtonBuilder().setLabel('Buka di Server').setStyle(ButtonStyle.Link).setURL(serverUrl)
+                )]
+              : [];
+            await interaction.editReply({ components: linkOnlyRow }).catch(() => { });
+          }
+          return interaction.followUp({ content: '[!] Streak ini sudah aktif kembali (sudah dipulihkan sebelumnya).', flags: MessageFlags.Ephemeral });
+        }
+        return interaction.followUp({ content: '[!] Gagal memulihkan streak atau streak tidak ditemukan.', flags: MessageFlags.Ephemeral });
       }
 
       const attachment = new AttachmentBuilder(res.bannerBuffer, { name: `streak_revived.png` });
@@ -1226,12 +1321,36 @@ module.exports = {
         `<@${res.streak.user1Id}> & <@${res.streak.user2Id}> — **Hari ke-${res.restoredDays}** · Kuota: **${res.revivesLeft}/5**\n` +
         `[+] **Reward:** +${res.reward.dust} Stardust & +${res.reward.tickets} Tiket Gacha untuk kalian berdua!`;
 
-      return interaction.editReply({
+      let replyComponents = [];
+      if (!interaction.guild) {
+        const jumpUrl = buildServerJumpUrl(
+          res.streak.guildId,
+          res.prevBrokenChannelId || res.streak.lastChannelId,
+          res.prevBrokenMessageId
+        );
+        if (jumpUrl) {
+          replyComponents = [
+            new ActionRowBuilder().addComponents(
+              new ButtonBuilder()
+                .setLabel('Buka di Server')
+                .setStyle(ButtonStyle.Link)
+                .setURL(jumpUrl)
+            )
+          ];
+        }
+      }
+
+      await interaction.editReply({
         content: reviveContent,
         files: [attachment],
         embeds: [],
-        components: []
+        components: replyComponents
       });
+
+      if (res.prevBrokenChannelId && res.prevBrokenMessageId && res.prevBrokenMessageId !== interaction.message?.id) {
+        syncRevivedBrokenNotice(client, res.prevBrokenChannelId, res.prevBrokenMessageId, reviveContent, res.bannerBuffer).catch(() => { });
+      }
+      return;
     }
 
     // ====== Giveaway Participation Buttons ======

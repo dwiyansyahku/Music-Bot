@@ -1,28 +1,35 @@
 const { createCanvas, loadImage, GlobalFonts } = require('@napi-rs/canvas');
 const fs = require('fs');
 
-// Daftarkan font sistem Windows untuk mendukung semua jenis font, simbol, dan unicode
+// Daftarkan font sistem (Windows & Linux) untuk mendukung semua jenis font, simbol, dan unicode
 if (typeof GlobalFonts !== 'undefined' && GlobalFonts.registerFromPath) {
   const systemFonts = [
+    'C:\\Windows\\Fonts\\segoeui.ttf',
+    'C:\\Windows\\Fonts\\segoeuib.ttf',
     'C:\\Windows\\Fonts\\seguisym.ttf', // Segoe UI Symbol (Simbol, Karakter Unik, Dingbats)
     'C:\\Windows\\Fonts\\seguiemj.ttf', // Segoe UI Emoji (Emoji)
     'C:\\Windows\\Fonts\\seguihis.ttf', // Segoe UI Historic
     'C:\\Windows\\Fonts\\cambria.ttc',  // Cambria Math (Simbol Matematika)
     'C:\\Windows\\Fonts\\arial.ttf',    // Arial
+    'C:\\Windows\\Fonts\\arialbd.ttf',  // Arial Bold
     'C:\\Windows\\Fonts\\msyh.ttc',     // Microsoft YaHei (Asia Timur / CJK)
-    'C:\\Windows\\Fonts\\malgun.ttf'    // Malgun Gothic (Korea)
+    'C:\\Windows\\Fonts\\malgun.ttf',   // Malgun Gothic (Korea)
+    '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+    '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+    '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
+    '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf'
   ];
   for (const fp of systemFonts) {
     if (fs.existsSync(fp)) {
       try {
         GlobalFonts.registerFromPath(fp);
-      } catch (_) {}
+      } catch (_) { }
     }
   }
 }
 
 // Rantai font fallback lengkap agar support semua teks, simbol, dan font estetik
-const FONT_FALLBACK = '"Segoe UI", "Segoe UI Symbol", "Segoe UI Emoji", "Segoe UI Historic", "Cambria Math", "Microsoft YaHei", "Arial", sans-serif';
+const FONT_FALLBACK = '"Segoe UI", "Segoe UI Symbol", "Segoe UI Emoji", "Segoe UI Historic", "Cambria Math", "DejaVu Sans", "Liberation Sans", "Microsoft YaHei", "Malgun Gothic", "Arial", sans-serif';
 
 /**
  * Normalisasi nama pengguna agar font estetik / fancy text generator (seperti font gothic, cursive,
@@ -37,6 +44,19 @@ function formatDisplayName(name, maxLen = 32) {
   // Gunakan Array.from agar pemotongan string aman untuk surrogate pairs & unicode graphemes
   const chars = Array.from(cleaned);
   return chars.length > maxLen ? chars.slice(0, maxLen - 1).join('') + '…' : cleaned;
+}
+
+/**
+ * Potong satu baris teks agar tidak melebihi batas maxWidth piksel.
+ */
+function truncateTextToWidth(ctx, text, maxWidth) {
+  if (!text) return '';
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  const chars = Array.from(text);
+  while (chars.length > 0 && ctx.measureText(chars.join('') + '…').width > maxWidth) {
+    chars.pop();
+  }
+  return chars.length > 0 ? chars.join('') + '…' : '…';
 }
 
 /**
@@ -59,7 +79,7 @@ function wrapText(ctx, text, maxWidth) {
     }
   }
   if (currentLine) lines.push(currentLine);
-  return lines.length > 0 ? lines : [text];
+  return (lines.length > 0 ? lines : [text]).map(l => truncateTextToWidth(ctx, l, maxWidth));
 }
 
 /**
@@ -373,7 +393,7 @@ async function drawUserBlock(ctx, { x, y, user, tierColor, maxTextWidth = 220 })
         ctx.drawImage(img, avatarCenter.x - avatarRadius, avatarCenter.y - avatarRadius, avatarRadius * 2, avatarRadius * 2);
         ctx.restore();
         avatarLoaded = true;
-      } catch (_) {}
+      } catch (_) { }
     }
   }
 
@@ -667,14 +687,531 @@ async function generateStreakBanner({
   return canvas.toBuffer('image/png');
 }
 
+/**
+ * Gambar mahkota vektor elegan untuk Juara Peringkat #1
+ */
+function drawVectorCrown(ctx, cx, cy, scale = 1, color = '#FBBF24') {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
+
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 18;
+
+  ctx.beginPath();
+  ctx.moveTo(-26, 12);
+  ctx.lineTo(-30, -10);
+  ctx.lineTo(-14, 2);
+  ctx.lineTo(0, -18);
+  ctx.lineTo(14, 2);
+  ctx.lineTo(30, -10);
+  ctx.lineTo(26, 12);
+  ctx.closePath();
+
+  const crownGrad = ctx.createLinearGradient(0, -18, 0, 14);
+  crownGrad.addColorStop(0, '#FEF3C7');
+  crownGrad.addColorStop(0.5, color);
+  crownGrad.addColorStop(1, '#B45309');
+  ctx.fillStyle = crownGrad;
+  ctx.fill();
+
+  ctx.strokeStyle = '#FEF3C7';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+
+  // Base ribbon
+  ctx.beginPath();
+  ctx.roundRect ? ctx.roundRect(-27, 14, 54, 6, 3) : ctx.rect(-27, 14, 54, 6);
+  ctx.fillStyle = color;
+  ctx.fill();
+
+  // Gems
+  ctx.shadowBlur = 0;
+  for (const [gx, gy] of [[-30, -11], [0, -20], [30, -11]]) {
+    ctx.beginPath();
+    ctx.arc(gx, gy, 3.2, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Gambar avatar bundar tunggal untuk kartu podium
+ */
+async function drawPodiumAvatar(ctx, cx, cy, radius, user, ringColor) {
+  ctx.save();
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius + 4, 0, Math.PI * 2);
+  ctx.strokeStyle = ringColor;
+  ctx.lineWidth = 3;
+  ctx.shadowColor = ringColor;
+  ctx.shadowBlur = 16;
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.fillStyle = '#151B28';
+  ctx.fill();
+
+  let loaded = false;
+  if (user?.avatarUrl) {
+    const buf = await fetchImageBuffer(user.avatarUrl, 3500);
+    if (buf) {
+      try {
+        const img = await loadImage(buf);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+        ctx.closePath();
+        ctx.clip();
+        ctx.drawImage(img, cx - radius, cy - radius, radius * 2, radius * 2);
+        ctx.restore();
+        loaded = true;
+      } catch (_) { }
+    }
+  }
+
+  if (!loaded) {
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `700 ${Math.round(radius * 0.65)}px ${FONT_FALLBACK}`;
+    ctx.fillStyle = '#E2E8F0';
+    const clean = formatDisplayName(user?.name || 'U', 16);
+    ctx.fillText((clean || 'U').charAt(0).toUpperCase(), cx, cy);
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Gambar satu kartu podium Top 1 / Top 2 / Top 3 pada Leaderboard Canvas
+ */
+async function drawPodiumCard(ctx, { x, y, w, h, rank, entry }) {
+  const rankMetaMap = {
+    1: {
+      accent: '#FBBF24',
+      secondary: '#D97706',
+      glow: 'rgba(251, 191, 36, 0.24)',
+      badgeBg: 'rgba(251, 191, 36, 0.16)',
+      rankLabel: 'TOP 1 GLOBAL  •  SOVEREIGN',
+      avatarRadius: 56
+    },
+    2: {
+      accent: '#E2E8F0',
+      secondary: '#64748B',
+      glow: 'rgba(226, 232, 240, 0.16)',
+      badgeBg: 'rgba(226, 232, 240, 0.12)',
+      rankLabel: 'TOP 2 GLOBAL  •  PLATINUM',
+      avatarRadius: 49
+    },
+    3: {
+      accent: '#F97316',
+      secondary: '#9A3412',
+      glow: 'rgba(249, 115, 22, 0.18)',
+      badgeBg: 'rgba(249, 115, 22, 0.14)',
+      rankLabel: 'TOP 3 GLOBAL  •  BRONZE',
+      avatarRadius: 49
+    }
+  };
+  const meta = rankMetaMap[rank] || rankMetaMap[3];
+
+  ctx.save();
+
+  // Ambient card backlight
+  const cardGlow = ctx.createRadialGradient(x + w / 2, y + 120, 20, x + w / 2, y + 120, w * 0.72);
+  cardGlow.addColorStop(0, meta.glow);
+  cardGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = cardGlow;
+  ctx.fillRect(x - 40, y - 40, w + 80, h + 80);
+
+  // Card glass panel
+  drawRoundedRect(ctx, x, y, w, h, 26);
+  const bg = ctx.createLinearGradient(x, y, x, y + h);
+  bg.addColorStop(0, rank === 1 ? 'rgba(30, 34, 52, 0.94)' : 'rgba(20, 25, 38, 0.92)');
+  bg.addColorStop(1, 'rgba(9, 12, 20, 0.98)');
+  ctx.fillStyle = bg;
+  ctx.fill();
+
+  const border = ctx.createLinearGradient(x, y, x + w, y + h);
+  border.addColorStop(0, meta.accent);
+  border.addColorStop(0.5, 'rgba(255, 255, 255, 0.14)');
+  border.addColorStop(1, meta.secondary);
+  ctx.strokeStyle = border;
+  ctx.lineWidth = rank === 1 ? 2.5 : 1.6;
+  ctx.stroke();
+
+  // Top Rank Header & Crown
+  if (rank === 1) {
+    drawVectorCrown(ctx, x + w / 2, y + 38, 0.95, meta.accent);
+  }
+
+  const badgeW = w - 84;
+  const badgeH = 34;
+  const badgeX = x + (w - badgeW) / 2;
+  const badgeY = y + (rank === 1 ? 66 : 26);
+
+  drawRoundedRect(ctx, badgeX, badgeY, badgeW, badgeH, 17);
+  ctx.fillStyle = meta.badgeBg;
+  ctx.fill();
+  ctx.strokeStyle = meta.accent;
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `800 13px ${FONT_FALLBACK}`;
+  ctx.fillStyle = meta.accent;
+  ctx.fillText(meta.rankLabel, x + w / 2, badgeY + badgeH / 2 + 1);
+  ctx.textBaseline = 'alphabetic';
+
+  if (!entry) {
+    // Empty Podium Slot Placeholder
+    ctx.font = `700 24px ${FONT_FALLBACK}`;
+    ctx.fillStyle = '#64748B';
+    ctx.fillText(`SLOT #${rank} TERBUKA`, x + w / 2, y + h / 2 - 12);
+
+    ctx.font = `500 15px ${FONT_FALLBACK}`;
+    ctx.fillStyle = '#475569';
+    ctx.fillText('Ketik /streak ajak @partner', x + w / 2, y + h / 2 + 22);
+    ctx.fillText('untuk merebut peringkat ini', x + w / 2, y + h / 2 + 46);
+    ctx.restore();
+    return;
+  }
+
+  const tier = entry.tier || getStreakTier(entry.days || 1);
+  const avatarY = badgeY + badgeH + 88;
+  const leftCx = x + w * 0.255;
+  const rightCx = x + w * 0.745;
+
+  // Connecting dashed line behind mini flame
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.lineWidth = 1.4;
+  ctx.setLineDash([4, 5]);
+  ctx.beginPath();
+  ctx.moveTo(leftCx + meta.avatarRadius + 8, avatarY);
+  ctx.lineTo(rightCx - meta.avatarRadius - 8, avatarY);
+  ctx.stroke();
+  ctx.restore();
+
+  // Mini tier flame between the two partners
+  drawVectorFlame(ctx, x + w / 2, avatarY + 14, rank === 1 ? 0.42 : 0.36, tier);
+
+  // Avatars
+  await drawPodiumAvatar(ctx, leftCx, avatarY, meta.avatarRadius, entry.user1, meta.accent);
+  await drawPodiumAvatar(ctx, rightCx, avatarY, meta.avatarRadius, entry.user2, meta.accent);
+
+  // Partner Names & Tags
+  const subColMaxW = w * 0.44;
+  const nameStartY = avatarY + meta.avatarRadius + 30;
+  const partnerCols = [
+    { cx: leftCx, user: entry.user1 },
+    { cx: rightCx, user: entry.user2 }
+  ];
+
+  for (const col of partnerCols) {
+    const cleanName = formatDisplayName(col.user?.name || 'Partner', 32);
+    ctx.textAlign = 'center';
+    ctx.font = `700 ${rank === 1 ? 19 : 17}px ${FONT_FALLBACK}`;
+    ctx.fillStyle = '#F8FAFC';
+
+    const lines = wrapText(ctx, cleanName, subColMaxW);
+    const maxLines = 2;
+    const lineH = 22;
+    for (let i = 0; i < Math.min(lines.length, maxLines); i++) {
+      if (i === 1) {
+        ctx.font = `600 ${rank === 1 ? 16 : 15}px ${FONT_FALLBACK}`;
+        ctx.fillStyle = '#CBD5E1';
+      }
+      ctx.fillText(lines[i], col.cx, nameStartY + i * lineH);
+    }
+
+    const lastNameY = nameStartY + (Math.min(lines.length, maxLines) - 1) * lineH;
+    const cleanTag = formatDisplayName(col.user?.tag || 'member', 22);
+    ctx.font = `500 13px ${FONT_FALLBACK}`;
+    ctx.fillStyle = '#8B949E';
+    ctx.fillText(truncateTextToWidth(ctx, `@${cleanTag}`, subColMaxW), col.cx, lastNameY + 21);
+  }
+
+  // Lower Stats Glass Container (fixed bottom anchor across all 3 cards)
+  const statsW = w - 44;
+  const statsH = rank === 1 ? 332 : 304;
+  const statsX = x + 22;
+  const statsY = y + h - 22 - statsH;
+
+  drawRoundedRect(ctx, statsX, statsY, statsW, statsH, 20);
+  ctx.fillStyle = 'rgba(6, 9, 16, 0.72)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  const cardCenter = x + w / 2;
+
+  // Huge Streak Day Number
+  ctx.textAlign = 'center';
+  ctx.font = `800 ${rank === 1 ? 68 : 56}px ${FONT_FALLBACK}`;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.shadowColor = tier.color;
+  ctx.shadowBlur = 18;
+  ctx.fillText(`${entry.days} HARI`, cardCenter, statsY + (rank === 1 ? 74 : 64));
+  ctx.shadowBlur = 0;
+
+  ctx.font = `700 11px ${FONT_FALLBACK}`;
+  ctx.fillStyle = meta.accent;
+  ctx.fillText('STREAK BERTURUT-TURUT', cardCenter, statsY + (rank === 1 ? 96 : 84));
+
+  // Tier Pill
+  const tierPillW = Math.min(280, statsW - 36);
+  const tierPillH = 30;
+  const tierPillX = cardCenter - tierPillW / 2;
+  const tierPillY = statsY + (rank === 1 ? 112 : 98);
+
+  drawRoundedRect(ctx, tierPillX, tierPillY, tierPillW, tierPillH, 15);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
+  ctx.fill();
+  ctx.strokeStyle = tier.color;
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  ctx.textBaseline = 'middle';
+  ctx.font = `700 12px ${FONT_FALLBACK}`;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText(`${tier.tierLabel} • ${tier.name}`, cardCenter, tierPillY + tierPillH / 2 + 1);
+  ctx.textBaseline = 'alphabetic';
+
+  // Horizontal Separator
+  const divY = tierPillY + tierPillH + 16;
+  ctx.beginPath();
+  ctx.moveTo(statsX + 20, divY);
+  ctx.lineTo(statsX + statsW - 20, divY);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  // Dual Metrics Row: Total Pesan & Status Hari Ini
+  const boxGap = 12;
+  const subBoxW = (statsW - 36 - boxGap) / 2;
+  const subBoxH = 58;
+  const subBoxY = divY + 14;
+  const msgBoxX = statsX + 18;
+  const statusBoxX = msgBoxX + subBoxW + boxGap;
+
+  // Box A: Total Messages
+  drawRoundedRect(ctx, msgBoxX, subBoxY, subBoxW, subBoxH, 12);
+  ctx.fillStyle = 'rgba(59, 130, 246, 0.12)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(59, 130, 246, 0.35)';
+  ctx.stroke();
+
+  ctx.font = `600 10px ${FONT_FALLBACK}`;
+  ctx.fillStyle = '#93C5FD';
+  ctx.fillText('TOTAL PESAN', msgBoxX + subBoxW / 2, subBoxY + 20);
+  ctx.font = `800 16px ${FONT_FALLBACK}`;
+  ctx.fillStyle = '#FFFFFF';
+  const totalMsgStr = `${(entry.totalChats || 0).toLocaleString('id-ID')} Pesan`;
+  ctx.fillText(truncateTextToWidth(ctx, totalMsgStr, subBoxW - 14), msgBoxX + subBoxW / 2, subBoxY + 43);
+
+  // Box B: Live Status
+  const statusStyleMap = {
+    lit: { bg: 'rgba(16, 185, 129, 0.14)', border: 'rgba(16, 185, 129, 0.45)', label: '#34D399', text: 'MENYALA HARI INI' },
+    waiting: { bg: 'rgba(245, 158, 11, 0.14)', border: 'rgba(245, 158, 11, 0.45)', label: '#FBBF24', text: 'MENUNGGU BALAS' },
+    unlit: { bg: 'rgba(148, 163, 184, 0.12)', border: 'rgba(148, 163, 184, 0.35)', label: '#CBD5E1', text: 'BELUM MENYALA' },
+    broken: { bg: 'rgba(239, 68, 68, 0.14)', border: 'rgba(239, 68, 68, 0.45)', label: '#F87171', text: 'API PADAM' }
+  };
+  const st = statusStyleMap[entry.statusType] || statusStyleMap.unlit;
+
+  drawRoundedRect(ctx, statusBoxX, subBoxY, subBoxW, subBoxH, 12);
+  ctx.fillStyle = st.bg;
+  ctx.fill();
+  ctx.strokeStyle = st.border;
+  ctx.stroke();
+
+  ctx.font = `600 10px ${FONT_FALLBACK}`;
+  ctx.fillStyle = '#94A3B8';
+  ctx.fillText('STATUS API', statusBoxX + subBoxW / 2, subBoxY + 20);
+  ctx.font = `800 13px ${FONT_FALLBACK}`;
+  ctx.fillStyle = st.label;
+  ctx.fillText(truncateTextToWidth(ctx, entry.statusLabel || st.text, subBoxW - 14), statusBoxX + subBoxW / 2, subBoxY + 43);
+
+  // Bottom Role / Rank Pill
+  const rolePillY = subBoxY + subBoxH + 14;
+  const rolePillH = 28;
+  drawRoundedRect(ctx, statsX + 18, rolePillY, statsW - 36, rolePillH, 14);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.10)';
+  ctx.stroke();
+
+  const tierDesc = tier.description ? tier.description.toUpperCase() : `PERINGKAT #${rank} GLOBAL`;
+  const rankFooterText = rank === 1
+    ? `JUARA #1 GLOBAL  •  ${tierDesc}`
+    : `PERINGKAT #${rank} GLOBAL  •  ${tierDesc}`;
+  ctx.textBaseline = 'middle';
+  ctx.font = `700 11px ${FONT_FALLBACK}`;
+  ctx.fillStyle = meta.accent;
+  ctx.fillText(truncateTextToWidth(ctx, rankFooterText, statsW - 60), cardCenter, rolePillY + rolePillH / 2 + 1);
+
+  ctx.restore();
+}
+
+/**
+ * Generator Canvas TOP 3 GLOBAL FLAME STREAK Resolusi Maksimal Discord Full HD (1920 x 1080 px)
+ */
+async function generateStreakLeaderboardBanner({
+  top3 = [],
+  totalPairs = 0,
+  guildName = 'Server'
+} = {}) {
+  const width = 1920;
+  const height = 1080;
+  const canvas = createCanvas(width, height);
+  const ctx = canvas.getContext('2d');
+
+  // 1. Base Obsidian Dark Gradient
+  const bgGrad = ctx.createLinearGradient(0, 0, width, height);
+  bgGrad.addColorStop(0, '#06080F');
+  bgGrad.addColorStop(0.5, '#0B101E');
+  bgGrad.addColorStop(1, '#05070C');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, width, height);
+
+  // 2. Subtle Tech Grid
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.022)';
+  ctx.lineWidth = 1;
+  const gridSize = 48;
+  for (let gx = 0; gx < width; gx += gridSize) {
+    ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, height); ctx.stroke();
+  }
+  for (let gy = 0; gy < height; gy += gridSize) {
+    ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(width, gy); ctx.stroke();
+  }
+
+  // 3. Ambient Spotlight Glow (Center Top 1 & Corners)
+  const heroSpot = ctx.createRadialGradient(width / 2, 340, 30, width / 2, 340, 560);
+  heroSpot.addColorStop(0, 'rgba(251, 191, 36, 0.22)');
+  heroSpot.addColorStop(0.6, 'rgba(56, 189, 248, 0.06)');
+  heroSpot.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = heroSpot;
+  ctx.fillRect(0, 0, width, height);
+
+  // 4. Outer Glass Frame
+  const margin = 28;
+  const frameW = width - margin * 2;
+  const frameH = height - margin * 2;
+
+  ctx.save();
+  drawRoundedRect(ctx, margin, margin, frameW, frameH, 32);
+  const frameGrad = ctx.createLinearGradient(margin, margin, margin + frameW, margin + frameH);
+  frameGrad.addColorStop(0, 'rgba(18, 23, 36, 0.88)');
+  frameGrad.addColorStop(1, 'rgba(8, 10, 18, 0.96)');
+  ctx.fillStyle = frameGrad;
+  ctx.fill();
+
+  const frameBorder = ctx.createLinearGradient(margin, margin, margin + frameW, margin);
+  frameBorder.addColorStop(0, 'rgba(226, 232, 240, 0.28)');
+  frameBorder.addColorStop(0.5, '#FBBF24');
+  frameBorder.addColorStop(1, 'rgba(249, 115, 22, 0.28)');
+  ctx.strokeStyle = frameBorder;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
+
+  // 5. Header Section
+  ctx.save();
+  ctx.textAlign = 'center';
+
+  const cleanGuild = formatDisplayName(guildName || 'Server', 26).toUpperCase();
+  ctx.font = `700 14px ${FONT_FALLBACK}`;
+  ctx.fillStyle = '#FBBF24';
+  ctx.fillText(`${cleanGuild}  •  GLOBAL FLAME STREAK LEADERBOARD`, width / 2, margin + 48);
+
+  ctx.font = `800 42px ${FONT_FALLBACK}`;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.shadowColor = 'rgba(251, 191, 36, 0.35)';
+  ctx.shadowBlur = 18;
+  ctx.fillText('TOP 3 GLOBAL FLAME STREAK', width / 2, margin + 96);
+  ctx.shadowBlur = 0;
+
+  ctx.font = `500 16px ${FONT_FALLBACK}`;
+  ctx.fillStyle = '#94A3B8';
+  ctx.fillText('Peringkat Berdasarkan Hari Streak Tertinggi & Total Pesan Pasangan  •  Diperbarui Realtime', width / 2, margin + 128);
+
+  const headLineGrad = ctx.createLinearGradient(margin + 120, 0, width - margin - 120, 0);
+  headLineGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+  headLineGrad.addColorStop(0.5, 'rgba(251, 191, 36, 0.35)');
+  headLineGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.strokeStyle = headLineGrad;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(margin + 120, margin + 144);
+  ctx.lineTo(width - margin - 120, margin + 144);
+  ctx.stroke();
+  ctx.restore();
+
+  // 6. Podium Cards (#2 Left, #1 Center Hero, #3 Right)
+  await drawPodiumCard(ctx, {
+    x: 76,
+    y: 248,
+    w: 540,
+    h: 700,
+    rank: 2,
+    entry: top3[1] || null
+  });
+
+  await drawPodiumCard(ctx, {
+    x: 648,
+    y: 188,
+    w: 624,
+    h: 760,
+    rank: 1,
+    entry: top3[0] || null
+  });
+
+  await drawPodiumCard(ctx, {
+    x: 1304,
+    y: 288,
+    w: 540,
+    h: 660,
+    rank: 3,
+    entry: top3[2] || null
+  });
+
+  // 7. Footer Info Bar
+  const footerY = height - margin - 26;
+  ctx.save();
+  ctx.font = `600 13px ${FONT_FALLBACK}`;
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#94A3B8';
+  ctx.fillText(
+    `TOTAL PASANGAN TERDAFTAR: ${totalPairs.toLocaleString('id-ID')}  •  PILIH DROPDOWN DI BAWAH UNTUK TOP 10 LENGKAP`,
+    76,
+    footerY
+  );
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#FBBF24';
+  ctx.fillText('DIPERBARUI REALTIME  •  RESET HARIAN 00:00 WIB', width - 76, footerY);
+  ctx.restore();
+
+  return canvas.toBuffer('image/png');
+}
+
 module.exports = {
   STREAK_TIERS,
   STREAK_MILESTONES,
   FONT_FALLBACK,
   formatDisplayName,
+  truncateTextToWidth,
   wrapText,
   isMilestoneDay,
   isMilestoneRoleTagDay,
   getStreakTier,
-  generateStreakBanner
+  generateStreakBanner,
+  generateStreakLeaderboardBanner
 };

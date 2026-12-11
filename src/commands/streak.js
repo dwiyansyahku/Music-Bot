@@ -14,10 +14,11 @@ const {
   getUserStreaks,
   endStreak,
   reviveStreak,
+  syncRevivedBrokenNotice,
   getMonthlyRevives,
   getPairKey,
   getTimezoneInfo,
-  buildStreakLeaderboardEmbed,
+  buildTop3LeaderboardPayload,
   updateLiveStreakLeaderboard,
   formatUserStreakListEmbed,
   STREAK_LEADERBOARD_CHANNEL_ID
@@ -69,7 +70,7 @@ module.exports = {
     .addSubcommand(sub =>
       sub
         .setName('leaderboard')
-        .setDescription('Peringkat streak terpanjang di server ini')
+        .setDescription('Peringkat Top 3 Global Canvas & dropdown Top 10 di server ini')
     )
     .addSubcommand(sub =>
       sub
@@ -318,32 +319,30 @@ module.exports = {
         `• Kuota Pemulihan Bulan Ini: **${res.revivesLeft}/5 Kali**\n` +
         `[+] **Reward:** +${res.reward.dust} Stardust & +${res.reward.tickets} Tiket Gacha untuk kalian berdua!`;
 
-      return interaction.editReply({
+      await interaction.editReply({
         content: restoreContent,
         files: [attachment],
         embeds: []
       });
+
+      if (res.prevBrokenChannelId && res.prevBrokenMessageId) {
+        syncRevivedBrokenNotice(client, res.prevBrokenChannelId, res.prevBrokenMessageId, restoreContent, res.bannerBuffer).catch(() => { });
+      }
+      return;
     }
 
     // ==========================================
-    // 4. SUBCOMMAND: LEADERBOARD
+    // 4. SUBCOMMAND: LEADERBOARD (CANVAS TOP 3 + DROPDOWN TOP 10)
     // ==========================================
     if (subcommand === 'leaderboard') {
-      const embed = buildStreakLeaderboardEmbed(guildId);
-      const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setLabel('Buka Channel Leaderboard Live')
-          .setStyle(ButtonStyle.Link)
-          .setURL(`https://discord.com/channels/${guildId}/${STREAK_LEADERBOARD_CHANNEL_ID}`)
-      );
+      await interaction.deferReply();
 
-      // Trigger update di channel khusus di background
+      const payload = await buildTop3LeaderboardPayload(client, guildId, { includeLiveChannelButton: true });
+
+      // Trigger pembaruan channel leaderboard live secara realtime di background
       updateLiveStreakLeaderboard(client, guildId).catch(() => { });
 
-      return interaction.reply({
-        embeds: [embed],
-        components: [row]
-      });
+      return interaction.editReply(payload);
     }
 
     // ==========================================
