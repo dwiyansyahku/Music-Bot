@@ -15,10 +15,124 @@ const { sendModLog } = require('../utils/modlog');
 const { createCanvas, loadImage } = require('@napi-rs/canvas');
 
 const ALLOWED_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp'];
-const ALLOWED_IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp'];
-const ALLOWED_VIDEO_EXTENSIONS = ['mp4', 'mov', 'webm', 'mkv', 'avi', 'flv', 'wmv', 'm4v'];
+const ALLOWED_IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'heic', 'heif', 'bmp', 'jfif', 'tiff'];
+const ALLOWED_VIDEO_EXTENSIONS = ['mp4', 'mov', 'webm', 'mkv', 'avi', 'flv', 'wmv', 'm4v', '3gp', '3g2', 'mpeg', 'mpg', 'ogv', 'ts'];
 const MAX_FILE_SIZE = 8 * 1024 * 1024; // 8MB
 const MAX_VIDEO_FILE_SIZE = 50 * 1024 * 1024; // 50MB
+const MAX_BOT_VIDEO_UPLOAD_SIZE = 8 * 1024 * 1024; // 8MB safe threshold for bot re-upload
+
+/**
+ * Ekstrak ekstensi file dari nama file atau URL (mengabaikan query string / hash).
+ */
+function getMediaExtension(nameOrUrl) {
+  if (!nameOrUrl || typeof nameOrUrl !== 'string') return '';
+  const clean = nameOrUrl.split('?')[0].split('#')[0].trim();
+  const lastSegment = clean.split('/').pop() || '';
+  const dotIdx = lastSegment.lastIndexOf('.');
+  if (dotIdx === -1) return '';
+  return lastSegment.slice(dotIdx + 1).toLowerCase();
+}
+
+/**
+ * Ekstrak seluruh media foto, video, dan caption dari sebuah Discord Message
+ * (mendukung lampiran langsung, pesan forwarded via messageSnapshots, dan link CDN Discord).
+ */
+function extractGalleryMedia(message) {
+  const images = [];
+  const videos = [];
+  const seenUrls = new Set();
+
+  const addImage = (url, name = '', size = 0) => {
+    const cleanUrl = (url || '').trim();
+    if (!cleanUrl || seenUrls.has(cleanUrl)) return;
+    seenUrls.add(cleanUrl);
+    images.push({ url: cleanUrl, name, size });
+  };
+
+  const addVideo = (url, name = '', size = 0) => {
+    const cleanUrl = (url || '').trim();
+    if (!cleanUrl || seenUrls.has(cleanUrl)) return;
+    seenUrls.add(cleanUrl);
+    videos.push({ url: cleanUrl, name, size });
+  };
+
+  const classifyAttachment = (att) => {
+    if (!att || !att.url) return;
+    const ext = getMediaExtension(att.name || att.url);
+    const contentType = (att.contentType || '').toLowerCase();
+
+    if (contentType.startsWith('image/') || ALLOWED_IMAGE_EXTENSIONS.includes(ext)) {
+      addImage(att.url, att.name || '', att.size || 0);
+    } else if (contentType.startsWith('video/') || ALLOWED_VIDEO_EXTENSIONS.includes(ext)) {
+      addVideo(att.url, att.name || '', att.size || 0);
+    }
+  };
+
+  // 1. Lampiran langsung pada pesan
+  if (message.attachments && typeof message.attachments.values === 'function') {
+    for (const att of message.attachments.values()) {
+      classifyAttachment(att);
+    }
+  }
+
+  // 2. Lampiran & embed dari pesan yang di-forward (messageSnapshots)
+  const snapshotContents = [];
+  if (message.messageSnapshots && typeof message.messageSnapshots.values === 'function') {
+    for (const snapshot of message.messageSnapshots.values()) {
+      if (snapshot.content && snapshot.content.trim()) {
+        snapshotContents.push(snapshot.content.trim());
+      }
+      if (snapshot.attachments && typeof snapshot.attachments.values === 'function') {
+        for (const att of snapshot.attachments.values()) {
+          classifyAttachment(att);
+        }
+      }
+      if (Array.isArray(snapshot.embeds)) {
+        for (const emb of snapshot.embeds) {
+          if (emb?.video?.url) {
+            addVideo(emb.video.url, '', 0);
+          } else if (emb?.image?.url) {
+            addImage(emb.image.url, '', 0);
+          } else if (emb?.url) {
+            const embExt = getMediaExtension(emb.url);
+            if (ALLOWED_IMAGE_EXTENSIONS.includes(embExt)) {
+              addImage(emb.url, '', 0);
+            } else if (ALLOWED_VIDEO_EXTENSIONS.includes(embExt)) {
+              addVideo(emb.url, '', 0);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // 3. Link CDN Discord langsung di dalam teks pesan (jika bukan dari attachment)
+  const rawContents = [message.content || '', ...snapshotContents].filter(Boolean);
+  const cdnRegex = /https?:\/\/(?:cdn\.discordapp\.com|media\.discordapp\.net)\/attachments\/[^\s<>()]+/gi;
+  for (const text of rawContents) {
+    const matches = text.match(cdnRegex) || [];
+    for (const rawUrl of matches) {
+      const ext = getMediaExtension(rawUrl);
+      if (ALLOWED_IMAGE_EXTENSIONS.includes(ext)) {
+        addImage(rawUrl, '', 0);
+      } else if (ALLOWED_VIDEO_EXTENSIONS.includes(ext)) {
+        addVideo(rawUrl, '', 0);
+      }
+    }
+  }
+
+  let caption = (message.content || '').trim();
+  if (!caption && snapshotContents.length > 0) {
+    caption = snapshotContents.join('\n').trim();
+  }
+  // Bersihkan URL CDN jika caption hanya berisi link CDN yang sudah diekstrak
+  if (caption) {
+    const stripped = caption.replace(cdnRegex, '').trim();
+    if (!stripped) caption = '';
+  }
+
+  return { images, videos, caption };
+}
 
 /**
  * Get date string in YYYY-MM-DD for WIB
@@ -210,7 +324,8 @@ function isDiscordCdnUrl(url) {
  * - Multi Foto (>= 2): Mosaic Grid Discord native (Same URL trick).
  * Tidak menyimpan ke database — langsung kirim saja.
  */
-async function publishGalleryPost(guild, user, member, inputUrls, caption, client, sourceMessage) {
+async function publishGalleryPost(guild, user, member, inputUrls, caption, client, sourceMessage, options = {}) {
+  const { forceUpload = false } = options;
   const guildId = guild.id;
   const settings = storage.read('settings') || {};
   const guildSettings = settings[guildId] || {};
@@ -247,8 +362,9 @@ async function publishGalleryPost(guild, user, member, inputUrls, caption, clien
   const displayName = member?.displayName || user?.username || 'Member';
   const avatarUrl = user?.displayAvatarURL ? user.displayAvatarURL({ dynamic: true, size: 256 }) : (member?.displayAvatarURL ? member.displayAvatarURL({ dynamic: true, size: 256 }) : null);
   const imageCount = targetUrls.length;
+  const senderMention = user?.id ? `<@${user.id}>` : `**${displayName}**`;
 
-  // Link ke pesan asli di channel upload (jika tersedia)
+  // Link ke pesan asli di channel upload (jika tersedia dan tidak akan dihapus)
   const sourceJumpUrl = sourceMessage
     ? `https://discord.com/channels/${guildId}/${sourceMessage.channel.id}/${sourceMessage.id}`
     : null;
@@ -266,63 +382,70 @@ async function publishGalleryPost(guild, user, member, inputUrls, caption, clien
   let sendError = null;
 
   // ============================================================
-  // STRATEGI UTAMA: URL-based Embed Mosaic (full-width image)
+  // STRATEGI UTAMA: URL-based Embed Mosaic (kecuali jika forceUpload)
   // ============================================================
-  try {
-    if (imageCount === 1) {
-      // Embed tunggal dengan gambar ukuran penuh (setImage = full-width)
-      const embed = new EmbedBuilder()
-        .setColor(0x2B2D31)
-        .setAuthor({ name: displayName, iconURL: avatarUrl, url: sourceJumpUrl || undefined })
-        .setImage(targetUrls[0])
-        .setTimestamp();
-
-      if (caption) embed.setDescription(caption);
-
-      postedMsg = await galleryChannel.send({
-        embeds: [embed],
-        components: row ? [row] : []
-      });
-
-    } else {
-      // Multi-image: Same URL trick → Discord Mosaic Grid
-      const embeds = [];
-
-      for (let i = 0; i < targetUrls.length; i++) {
-        const groupIndex = Math.floor(i / 4);
-        const sharedGroupUrl = sourceJumpUrl || targetUrls[groupIndex * 4];
-
+  if (!forceUpload) {
+    try {
+      if (imageCount === 1) {
+        // Embed tunggal dengan gambar ukuran penuh (setImage = full-width)
         const embed = new EmbedBuilder()
-          .setURL(sharedGroupUrl)
-          .setImage(targetUrls[i]);
+          .setColor(0x2B2D31)
+          .setAuthor({ name: displayName, iconURL: avatarUrl || undefined, url: sourceJumpUrl || undefined })
+          .setImage(targetUrls[0])
+          .setTimestamp();
 
-        if (i === 0) {
-          embed.setColor(0x2B2D31)
-            .setAuthor({ name: displayName, iconURL: avatarUrl, url: sourceJumpUrl || undefined })
-            .setTimestamp();
+        if (caption) embed.setDescription(caption);
 
-          if (caption) embed.setDescription(caption);
+        postedMsg = await galleryChannel.send({
+          content: `📸 ${senderMention}`,
+          embeds: [embed],
+          components: row ? [row] : []
+        });
+
+      } else {
+        // Multi-image: Same URL trick → Discord Mosaic Grid (maks 4 gambar per grup URL)
+        const embeds = [];
+
+        for (let i = 0; i < targetUrls.length; i++) {
+          const groupIndex = Math.floor(i / 4);
+          const sharedGroupUrl = sourceJumpUrl
+            ? (groupIndex === 0 ? sourceJumpUrl : `${sourceJumpUrl}?g=${groupIndex}`)
+            : targetUrls[groupIndex * 4];
+
+          const embed = new EmbedBuilder()
+            .setURL(sharedGroupUrl)
+            .setImage(targetUrls[i]);
+
+          if (i === 0) {
+            embed.setColor(0x2B2D31)
+              .setAuthor({ name: displayName, iconURL: avatarUrl || undefined, url: sourceJumpUrl || undefined })
+              .setTimestamp();
+
+            if (caption) embed.setDescription(caption);
+          }
+
+          embeds.push(embed);
         }
 
-        embeds.push(embed);
+        postedMsg = await galleryChannel.send({
+          content: `📸 ${senderMention}`,
+          embeds,
+          components: row ? [row] : []
+        });
       }
 
-      postedMsg = await galleryChannel.send({
-        embeds,
-        components: row ? [row] : []
-      });
+      console.log(`[Gallery] Embed berhasil diposting (${imageCount} foto).`);
+
+    } catch (urlErr) {
+      console.warn(`[Gallery] URL-based gagal (${urlErr.message}), mencoba fallback upload file...`);
+      sendError = urlErr;
+      postedMsg = null;
     }
-
-    console.log(`[Gallery] Embed berhasil diposting (${imageCount} foto).`);
-
-  } catch (urlErr) {
-    console.warn(`[Gallery] URL-based gagal (${urlErr.message}), mencoba fallback upload file...`);
-    sendError = urlErr;
-    postedMsg = null;
   }
 
   // ============================================================
-  // FALLBACK: Download + Upload (hanya jika URL embed gagal)
+  // UPLOAD / FALLBACK: Download + Upload file attachment
+  // (Dipakai saat forceUpload=true atau saat URL embed gagal)
   // ============================================================
   if (!postedMsg) {
     try {
@@ -330,22 +453,22 @@ async function publishGalleryPost(guild, user, member, inputUrls, caption, clien
       for (let idx = 0; idx < Math.min(imageCount, 4); idx++) {
         try {
           const dl = await resolveAndDownloadImage(targetUrls[idx]);
-          const opt = await optimizeImageBuffer(dl.buffer, dl.ext, true);
+          const opt = await optimizeImageBuffer(dl.buffer, dl.ext, imageCount > 1);
           const fileName = `gallery_${Date.now()}_${idx + 1}.${opt.ext}`;
           downloadedFiles.push({
             attachment: new AttachmentBuilder(opt.buffer, { name: fileName }),
             fileName
           });
         } catch (dlErr) {
-          console.warn(`[Gallery] Gagal fallback download #${idx + 1}:`, dlErr.message);
+          console.warn(`[Gallery] Gagal download #${idx + 1}:`, dlErr.message);
         }
       }
 
       if (downloadedFiles.length > 0) {
         const attachments = downloadedFiles.map(df => df.attachment);
         const contentText = caption
-          ? `📸 **${displayName}** membagikan ${downloadedFiles.length} foto:\n> ${caption}`
-          : `📸 **${displayName}** membagikan ${downloadedFiles.length} foto ke galeri`;
+          ? `📸 ${senderMention} membagikan ${downloadedFiles.length} foto:\n> ${caption.split('\n').join('\n> ')}`
+          : `📸 ${senderMention} membagikan ${downloadedFiles.length > 1 ? `${downloadedFiles.length} foto` : 'foto'} ke galeri`;
 
         postedMsg = await galleryChannel.send({
           content: contentText,
@@ -353,10 +476,10 @@ async function publishGalleryPost(guild, user, member, inputUrls, caption, clien
           components: row ? [row] : []
         });
         sendError = null;
-        console.log(`[Gallery] File upload fallback berhasil (${downloadedFiles.length} foto).`);
+        console.log(`[Gallery] File upload berhasil (${downloadedFiles.length} foto).`);
       }
     } catch (uploadErr) {
-      console.error('[Gallery] File upload fallback juga gagal:', uploadErr.message);
+      console.error('[Gallery] File upload gagal:', uploadErr.message);
       sendError = uploadErr;
       postedMsg = null;
     }
@@ -400,7 +523,8 @@ async function publishGalleryItem(guild, user, member, imageUrl, caption, client
  * - Video langsung dilampirkan sebagai file native (Discord auto-render player)
  * - TIDAK menyimpan ke database / gallery.json — murni fire & forget
  */
-async function publishGalleryVideoPost(guild, user, member, inputUrls, caption, client, sourceMessage) {
+async function publishGalleryVideoPost(guild, user, member, inputUrls, caption, client, sourceMessage, options = {}) {
+  const { forceUpload = false } = options;
   const guildId = guild.id;
   const settings = storage.read('settings') || {};
   const guildSettings = settings[guildId] || {};
@@ -442,8 +566,8 @@ async function publishGalleryVideoPost(guild, user, member, inputUrls, caption, 
   const targetMedia = mediaList.slice(0, 5);
   const targetUrls = targetMedia.map(m => m.url);
   const displayName = member?.displayName || user?.username || 'Member';
-  const avatarUrl = user?.displayAvatarURL ? user.displayAvatarURL({ dynamic: true, size: 256 }) : (member?.displayAvatarURL ? member.displayAvatarURL({ dynamic: true, size: 256 }) : null);
   const videoCount = targetMedia.length;
+  const senderMention = user?.id ? `<@${user.id}>` : `**${displayName}**`;
 
   // Link ke pesan asli di channel upload (jika tersedia)
   const sourceJumpUrl = sourceMessage
@@ -462,19 +586,28 @@ async function publishGalleryVideoPost(guild, user, member, inputUrls, caption, 
   let postedMsg = null;
   let sendError = null;
 
-  // Cek apakah ada file besar (> 20MB) → langsung kirim link saja agar instan
-  const hasLargeFile = targetMedia.some(m => m.size > 20 * 1024 * 1024);
+  // Cek total ukuran video agar tidak melebihi batas upload bot Discord (~8-10MB)
+  const totalSize = targetMedia.reduce((sum, m) => sum + (m.size || 0), 0);
+  const hasUnknownSize = targetMedia.some(m => !m.size);
+  const shouldAttemptUpload = forceUpload
+    ? (totalSize <= 20 * 1024 * 1024)
+    : (!hasUnknownSize && totalSize > 0 && totalSize <= MAX_BOT_VIDEO_UPLOAD_SIZE);
 
   // Buat content text info pengirim (TANPA embed agar Discord render video inline)
   // Jika pakai embed + file attachment, Discord render video sbg link download
-  let contentHeader = `🎬 **${displayName}** membagikan video`;
+  let contentHeader = `🎬 ${senderMention} membagikan video`;
   if (caption) contentHeader += `\n> ${caption.split('\n').join('\n> ')}`;
 
-  // 1. Upload video sebagai attachment jika ukuran <= 20MB
-  if (!hasLargeFile) {
+  // 1. Upload video sebagai attachment jika ukuran aman (<= 8MB total) atau forceUpload
+  if (shouldAttemptUpload) {
     try {
       const files = targetMedia.map((m, idx) => {
-        let fileName = m.name || `video_${Date.now()}_${idx + 1}.mp4`;
+        const rawName = (m.name || '').trim();
+        const ext = getMediaExtension(rawName) || getMediaExtension(m.url);
+        const hasValidExt = ALLOWED_VIDEO_EXTENSIONS.includes(ext);
+        const fileName = hasValidExt
+          ? (rawName || `video_${Date.now()}_${idx + 1}.${ext}`)
+          : `${rawName || `video_${Date.now()}_${idx + 1}`}.mp4`;
         return { attachment: m.url, name: fileName };
       });
 
@@ -535,6 +668,7 @@ module.exports = {
   publishGalleryPost,
   publishGalleryItem,
   publishGalleryVideoPost,
+  extractGalleryMedia,
   data: new SlashCommandBuilder()
     .setName('gallery')
     .setDescription('Sistem Saluran Galeri Foto & Video (1 Saluran Input & 2 Saluran Output)')
@@ -609,10 +743,6 @@ module.exports = {
         )
     ),
 
-  publishGalleryPost,
-  publishGalleryItem,
-  publishGalleryVideoPost,
-
   async execute(interaction, client) {
     const sub = interaction.options.getSubcommand();
     const guildId = interaction.guild.id;
@@ -664,7 +794,7 @@ module.exports = {
           interaction.guild,
           interaction.user,
           interaction.member,
-          attachment.url,
+          { url: attachment.url, name: attachment.name, size: attachment.size },
           caption,
           client
         );

@@ -27,44 +27,75 @@ const SUPABASE_KEY = process.env.SUPABASE_KEY || process.env.SUPABASE_ANON_KEY |
 let cloudInitialized = false;
 const cloudSyncQueue = new Map();
 let syncTimer = null;
+let cloudRetryCount = 0;
+const MAX_CLOUD_RETRIES = 3;
 
 /**
  * Inisialisasi Cloud Storage dari Supabase saat startup.
  * Mengunduh semua data JSON terbaru dari database cloud ke memori & disk lokal.
  */
 async function initCloudStorage() {
-  if (cloudInitialized) return;
+  if (cloudInitialized) return true;
   if (!SUPABASE_URL || !SUPABASE_KEY) {
     console.log('ℹ️ [Cloud Storage] Konfigurasi Supabase tidak tersedia. Menggunakan penyimpanan lokal.');
-    return;
+    return false;
   }
 
-  try {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/bot_storage?select=key,data`, {
-      headers: {
-        'apikey': SUPABASE_KEY,
-        'Authorization': `Bearer ${SUPABASE_KEY}`
-      }
-    });
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/bot_storage?select=key,data`, {
+        headers: {
+          'apikey': SUPABASE_KEY,
+          'Authorization': `Bearer ${SUPABASE_KEY}`
+        },
+        signal: AbortSignal.timeout(8000)
+      });
 
-    if (res.ok) {
-      const records = await res.json();
-      for (const { key, data } of records) {
-        if (key && data) {
-          memoryCache.set(key, data);
-          try {
-            fs.writeFileSync(getFilePath(key), JSON.stringify(data, null, 2), 'utf8');
-          } catch (_) {}
+      if (res.ok) {
+        const records = await res.json();
+        for (const { key, data } of records) {
+          if (key && data) {
+            // Gabungkan default seed yang belum ada (undefined) di cloud, khusus untuk settings
+            if (key === 'settings' && typeof data === 'object' && !Array.isArray(data)) {
+              const seedPath = path.join(SEEDS_DIR, `${key}.json`);
+              if (fs.existsSync(seedPath)) {
+                try {
+                  const seedData = JSON.parse(fs.readFileSync(seedPath, 'utf8'));
+                  const mergeUndefined = (target, source) => {
+                    for (const [k, v] of Object.entries(source)) {
+                      if (target[k] === undefined && v !== undefined && v !== null && v !== '') {
+                        target[k] = v;
+                      } else if (
+                        v !== null && typeof v === 'object' && !Array.isArray(v) &&
+                        target[k] !== null && typeof target[k] === 'object' && !Array.isArray(target[k])
+                      ) {
+                        mergeUndefined(target[k], v);
+                      }
+                    }
+                  };
+                  mergeUndefined(data, seedData);
+                } catch (_) {}
+              }
+            }
+            memoryCache.set(key, data);
+            try {
+              fs.writeFileSync(getFilePath(key), JSON.stringify(data, null, 2), 'utf8');
+            } catch (_) {}
+          }
         }
+        cloudInitialized = true;
+        console.log(`☁️ [Cloud Storage] Berhasil sinkronisasi ${records.length} database dari Supabase Cloud!`);
+        return true;
       }
-      cloudInitialized = true;
-      console.log(`☁️ [Cloud Storage] Berhasil sinkronisasi ${records.length} database dari Supabase Cloud!`);
-    } else {
-      console.warn(`⚠️ [Cloud Storage] Gagal sinkron cloud (${res.status}): ${await res.text()}`);
+      console.warn(`⚠️ [Cloud Storage] Percobaan ${attempt}/3 gagal (${res.status}): ${await res.text().catch(() => '')}`);
+    } catch (err) {
+      console.warn(`⚠️ [Cloud Storage] Percobaan ${attempt}/3 gagal terhubung ke Supabase:`, err.message);
     }
-  } catch (err) {
-    console.warn('⚠️ [Cloud Storage] Gagal terhubung ke Supabase:', err.message);
+    if (attempt < 3) {
+      await new Promise(r => setTimeout(r, attempt * 1500));
+    }
   }
+  return false;
 }
 
 /**
@@ -79,9 +110,10 @@ async function flushCloudSync() {
   const batch = Array.from(cloudSyncQueue.entries());
   cloudSyncQueue.clear();
 
+  let hasFailure = false;
   for (const [key, content] of batch) {
     try {
-      await fetch(`${SUPABASE_URL}/rest/v1/bot_storage`, {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/bot_storage`, {
         method: 'POST',
         headers: {
           'apikey': SUPABASE_KEY,
@@ -93,12 +125,29 @@ async function flushCloudSync() {
           key,
           data: content,
           updated_at: new Date().toISOString()
-        })
+        }),
+        signal: AbortSignal.timeout(8000)
       });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        throw new Error(`HTTP ${res.status}: ${errText}`);
+      }
+      cloudRetryCount = 0;
       console.log(`☁️ [Cloud Sync] Berhasil flush ${key} ke Supabase.`);
     } catch (err) {
+      hasFailure = true;
+      if (!cloudSyncQueue.has(key)) {
+        cloudSyncQueue.set(key, content);
+      }
       console.warn(`⚠️ [Cloud Sync] Gagal flush ${key} ke Supabase:`, err.message);
     }
+  }
+
+  if (hasFailure && cloudRetryCount < MAX_CLOUD_RETRIES) {
+    cloudRetryCount++;
+    syncTimer = setTimeout(async () => {
+      await flushCloudSync();
+    }, 5000);
   }
 }
 
@@ -121,6 +170,7 @@ process.on('beforeExit', async () => {
 function queueCloudSync(name, data) {
   if (!SUPABASE_URL || !SUPABASE_KEY) return;
   cloudSyncQueue.set(name, data);
+  cloudRetryCount = 0;
 
   if (syncTimer) clearTimeout(syncTimer);
   syncTimer = setTimeout(async () => {
@@ -182,7 +232,7 @@ function read(name) {
         if (recursiveMerge(parsed, seedData)) {
           fs.writeFileSync(fp, JSON.stringify(parsed, null, 2), 'utf8');
         }
-      } catch (_) {}
+      } catch (_) { }
     }
     memoryCache.set(name, parsed);
     return parsed;
@@ -204,7 +254,7 @@ function write(name, data) {
     console.error(`[Storage] Gagal menulis ${name}.json:`, err.message);
     try {
       if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
-    } catch (_) {}
+    } catch (_) { }
   }
   // Sync otomatis ke Cloud Supabase
   queueCloudSync(name, data);
@@ -241,7 +291,7 @@ function loadAllSettings(client) {
   for (const [guildId, guildData] of Object.entries(settings)) {
     if (guildData.welcome) client.welcomeSettings.set(guildId, guildData.welcome);
     if (guildData.morning) client.morningSettings.set(guildId, guildData.morning);
-    if (guildData.night)   client.nightSettings.set(guildId, guildData.night);
+    if (guildData.night) client.nightSettings.set(guildId, guildData.night);
     if (guildData.stay247 && guildData.stay247.enabled) {
       client.stay247.add(guildId);
       client.stay247Settings.set(guildId, guildData.stay247);

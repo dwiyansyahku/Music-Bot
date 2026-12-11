@@ -108,54 +108,66 @@ module.exports = {
       const galleryVideoOutputId = gSettings.galleryVideoChannel; // Channel 3: Output Video
       const galleryUploadId = gSettings.galleryUploadChannel || gSettings.galleryPanelChannel; // Channel 1: Upload (Input)
 
-      // 1. Channel 1: Saluran Khusus Upload dari Device (Input Foto & Video tetap 1 channel)
-      if (galleryUploadId && message.channel.id === galleryUploadId) {
-        if (!message.author.bot) {
-          const imageAttachments = message.attachments.filter(att => {
-            const ext = (att.name?.split('.').pop() || '').toLowerCase();
-            return ['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(ext) || att.contentType?.startsWith('image/');
-          });
+      const isInGalleryChannel =
+        (galleryUploadId && message.channel.id === galleryUploadId) ||
+        (galleryOutputId && message.channel.id === galleryOutputId) ||
+        (galleryVideoOutputId && message.channel.id === galleryVideoOutputId);
 
-          const videoAttachments = message.attachments.filter(att => {
-            const ext = (att.name?.split('.').pop() || '').toLowerCase();
-            return ['mp4', 'mov', 'webm', 'mkv', 'avi', 'flv', 'wmv', 'm4v'].includes(ext) || att.contentType?.startsWith('video/');
-          });
+      // Pastikan pesan yang akan dikarantina oleh AutoMod (<24 jam) tidak diposting ke galeri
+      let blockedByNewJoinerFilter = false;
+      if (isInGalleryChannel && !message.author.bot && message.attachments.size > 0) {
+        const preAutomodConfig = getGuildAutomodSettings(guildId);
+        if (preAutomodConfig.enabled) {
+          const isExemptPre =
+            (preAutomodConfig.ignoredRoles.length > 0 && message.member?.roles?.cache?.some(r => preAutomodConfig.ignoredRoles.includes(r.id))) ||
+            (preAutomodConfig.ignoredChannels.length > 0 && preAutomodConfig.ignoredChannels.includes(message.channel.id));
+          const isStaffPre = message.member?.permissions?.has(PermissionFlagsBits.ManageMessages) || message.member?.permissions?.has(PermissionFlagsBits.ManageGuild);
+          const joinAgePre = Date.now() - (message.member?.joinedTimestamp || 0);
+          if (!isExemptPre && !isStaffPre && message.member?.joinedTimestamp && joinAgePre < 24 * 60 * 60 * 1000) {
+            blockedByNewJoinerFilter = true;
+          }
+        }
+      }
 
-          const caption = message.content?.trim() || '';
+      if (isInGalleryChannel && !message.author.bot && !blockedByNewJoinerFilter) {
+        const {
+          extractGalleryMedia,
+          publishGalleryPost,
+          publishGalleryVideoPost
+        } = require('../commands/gallery');
+        const { images, videos, caption } = extractGalleryMedia(message);
+
+        // 1. Channel 1: Saluran Khusus Upload dari Device / Forward (Input Foto & Video 1 channel)
+        if (galleryUploadId && message.channel.id === galleryUploadId) {
           let postedPhotoSuccess = false;
           let postedVideoSuccess = false;
 
           // Proses Foto -> Masuk ke Channel Galeri Foto
-          if (imageAttachments.size > 0) {
-            const { publishGalleryPost } = require('../commands/gallery');
-            const urls = Array.from(imageAttachments.values()).map(att => att.url);
+          if (images.length > 0) {
+            const urls = images.map(img => img.url);
             const res = await publishGalleryPost(message.guild, message.author, message.member, urls, caption, client, message);
 
             if (res.success) {
               postedPhotoSuccess = true;
             } else if (res.error) {
+              console.warn(`[Gallery Photo Upload Error]: ${res.error}`);
               message.reply({
                 content: `Gagal memposting foto ke galeri: ${res.error}`
-              }).then(m => setTimeout(() => m.delete().catch(() => {}), 6000)).catch(() => {});
+              }).then(m => setTimeout(() => m.delete().catch(() => {}), 12000)).catch(() => {});
             }
           }
 
           // Proses Video -> Masuk ke Channel Galeri Video
-          if (videoAttachments.size > 0) {
-            const { publishGalleryVideoPost } = require('../commands/gallery');
-            const mediaItems = Array.from(videoAttachments.values()).map(att => ({
-              url: att.url,
-              name: att.name,
-              size: att.size
-            }));
-            const res = await publishGalleryVideoPost(message.guild, message.author, message.member, mediaItems, caption, client, message);
+          if (videos.length > 0) {
+            const res = await publishGalleryVideoPost(message.guild, message.author, message.member, videos, caption, client, message);
 
             if (res.success) {
               postedVideoSuccess = true;
             } else if (res.error) {
+              console.warn(`[Gallery Video Upload Error]: ${res.error}`);
               message.reply({
                 content: `Gagal memposting video ke galeri: ${res.error}`
-              }).then(m => setTimeout(() => m.delete().catch(() => {}), 6000)).catch(() => {});
+              }).then(m => setTimeout(() => m.delete().catch(() => {}), 12000)).catch(() => {});
             }
           }
 
@@ -167,28 +179,38 @@ module.exports = {
             await message.react('🎬').catch(() => {});
           }
         }
-      }
 
-      // 2. Channel 2: Saluran Output Galeri Foto
-      // Jika ada member kirim gambar langsung ke sini, bot mengubahnya jadi postingan resmi terkurasi
-      // Jika hanya chat teks biasa tanpa gambar, langsung dihapus karena dilarang chat langsung
-      if (galleryOutputId && message.channel.id === galleryOutputId) {
-        if (!message.author.bot) {
-          const imageAttachments = message.attachments.filter(att => {
-            const ext = (att.name?.split('.').pop() || '').toLowerCase();
-            return ['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(ext) || att.contentType?.startsWith('image/');
-          });
+        // 2. Channel 2: Saluran Output Galeri Foto
+        // Jika ada member kirim gambar langsung ke sini, bot mengubahnya jadi postingan resmi terkurasi (upload file agar aman saat pesan asli dihapus)
+        // Jika hanya chat teks biasa tanpa media, langsung dihapus karena dilarang chat langsung
+        else if (galleryOutputId && message.channel.id === galleryOutputId) {
+          if (images.length > 0 || (videos.length > 0 && galleryVideoOutputId)) {
+            let anySuccess = false;
+            const errors = [];
 
-          if (imageAttachments.size > 0) {
-            const caption = message.content?.trim() || '';
-            const { publishGalleryPost } = require('../commands/gallery');
-            const urls = Array.from(imageAttachments.values()).map(att => att.url);
-            await publishGalleryPost(message.guild, message.author, message.member, urls, caption, client, message);
-            // Hapus pesan asli user HANYA setelah postingan bot berhasil diproses
-            await message.delete().catch(() => {});
+            if (images.length > 0) {
+              const urls = images.map(img => img.url);
+              const res = await publishGalleryPost(message.guild, message.author, message.member, urls, caption, client, null, { forceUpload: true });
+              if (res.success) anySuccess = true;
+              else if (res.error) errors.push(res.error);
+            }
+
+            if (videos.length > 0 && galleryVideoOutputId) {
+              const res = await publishGalleryVideoPost(message.guild, message.author, message.member, videos, caption, client, null, { forceUpload: true });
+              if (res.success) anySuccess = true;
+              else if (res.error) errors.push(res.error);
+            }
+
+            if (anySuccess) {
+              await message.delete().catch(() => {});
+            } else if (errors.length > 0) {
+              message.reply({ content: `Gagal memproses media galeri: ${errors.join(' | ')}` })
+                .then(m => setTimeout(() => m.delete().catch(() => {}), 10000))
+                .catch(() => {});
+            }
             return;
           } else {
-            // Hapus chat teks biasa
+            // Hapus chat teks biasa / media non-foto jika video output tidak ada
             await message.delete().catch(() => {});
 
             const warningContent = galleryUploadId
@@ -201,29 +223,35 @@ module.exports = {
             return;
           }
         }
-      }
 
-      // 3. Channel 3: Saluran Output Galeri Video
-      // Jika ada member kirim video langsung ke sini, bot mengubahnya jadi postingan resmi terkurasi
-      // Jika hanya chat teks biasa tanpa video, langsung dihapus karena dilarang chat langsung
-      if (galleryVideoOutputId && message.channel.id === galleryVideoOutputId) {
-        if (!message.author.bot) {
-          const videoAttachments = message.attachments.filter(att => {
-            const ext = (att.name?.split('.').pop() || '').toLowerCase();
-            return ['mp4', 'mov', 'webm', 'mkv', 'avi', 'flv', 'wmv', 'm4v'].includes(ext) || att.contentType?.startsWith('video/');
-          });
+        // 3. Channel 3: Saluran Output Galeri Video
+        // Jika ada member kirim video langsung ke sini, bot mengubahnya jadi postingan resmi terkurasi (upload file agar aman saat pesan asli dihapus)
+        // Jika hanya chat teks biasa tanpa media, langsung dihapus karena dilarang chat langsung
+        else if (galleryVideoOutputId && message.channel.id === galleryVideoOutputId) {
+          if (videos.length > 0 || (images.length > 0 && galleryOutputId)) {
+            let anySuccess = false;
+            const errors = [];
 
-          if (videoAttachments.size > 0) {
-            const caption = message.content?.trim() || '';
-            const { publishGalleryVideoPost } = require('../commands/gallery');
-            const mediaItems = Array.from(videoAttachments.values()).map(att => ({
-              url: att.url,
-              name: att.name,
-              size: att.size
-            }));
-            await publishGalleryVideoPost(message.guild, message.author, message.member, mediaItems, caption, client, message);
-            // Hapus pesan asli user setelah postingan bot berhasil diproses
-            await message.delete().catch(() => {});
+            if (videos.length > 0) {
+              const res = await publishGalleryVideoPost(message.guild, message.author, message.member, videos, caption, client, null, { forceUpload: true });
+              if (res.success) anySuccess = true;
+              else if (res.error) errors.push(res.error);
+            }
+
+            if (images.length > 0 && galleryOutputId) {
+              const urls = images.map(img => img.url);
+              const res = await publishGalleryPost(message.guild, message.author, message.member, urls, caption, client, null, { forceUpload: true });
+              if (res.success) anySuccess = true;
+              else if (res.error) errors.push(res.error);
+            }
+
+            if (anySuccess) {
+              await message.delete().catch(() => {});
+            } else if (errors.length > 0) {
+              message.reply({ content: `Gagal memproses media galeri: ${errors.join(' | ')}` })
+                .then(m => setTimeout(() => m.delete().catch(() => {}), 10000))
+                .catch(() => {});
+            }
             return;
           } else {
             // Hapus chat teks biasa
