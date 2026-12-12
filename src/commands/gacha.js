@@ -43,1037 +43,10 @@ const RESULT_FEED_WINDOW_MS = 30 * 1000; // 30 detik
 const RESULT_FEED_MAX_ENTRIES = 8;
 
 /**
- * Master Loot Table (32 Collectible Artifacts across 5 Tiers)
+ * Master Loot Table (368 Collectible Artifacts across 7 Tiers)
+ * Diimpor dari utils/relicCatalog.js (setiap relik memiliki warna HEX unik).
  */
-const GACHA_ITEMS = [
-  // TRANSCENDENT (0.1% Drop Rate — 7 Stars — Kasta Transenden Kosmik Tertinggi — Eksklusif 1 Relik per Server)
-  {
-    id: 'transcendent_blade',
-    tier: 'TRANSCENDENT',
-    rate: 0.1,
-    stars: '★★★★★★★',
-    tag: '✦',
-    color: 0x00FFFF,
-    name: 'Pedang Pemutus Realitas Genesis',
-    badge: 'Genesis Creator',
-    title: 'Omniverse Sovereign',
-    desc: 'Pedang transenden yang ditempa dari percikan ledakan Big Bang pertama. Mampu membelah realitas multisemesta.',
-    recycleStardust: 3500
-  },
-  {
-    id: 'transcendent_orb',
-    tier: 'TRANSCENDENT',
-    rate: 0.1,
-    stars: '★★★★★★★',
-    tag: '✦',
-    color: 0x00FFFF,
-    name: 'Bola Singularitas Tak Terhingga',
-    badge: 'Infinite Luminary',
-    title: 'Avatar of Creation',
-    desc: 'Bola gravitasi transenden bercahaya prismatik yang menampung inti triliunan galaksi di dalam genggaman.',
-    recycleStardust: 3500
-  },
-  {
-    id: 'transcendent_wings',
-    tier: 'TRANSCENDENT',
-    rate: 0.1,
-    stars: '★★★★★★★',
-    tag: '✦',
-    color: 0x00FFFF,
-    name: 'Sayap Cahaya Seraphim Astral',
-    badge: 'Seraph of Omnipresence',
-    title: 'Lord of Celestial Heavens',
-    desc: 'Sayap cahaya murni pelindung surga kosmik yang melipat dimensi ruang untuk berpindah seketika.',
-    recycleStardust: 3500
-  },
-
-  // ANCIENT (0.4% Drop Rate — 6 Stars — Kasta Primordial Semesta — Eksklusif 1 Relik per Server)
-  {
-    id: 'ancient_ring',
-    tier: 'ANCIENT',
-    rate: 0.4,
-    stars: '★★★★★★',
-    tag: '•',
-    color: 0x9B59B6,
-    name: 'Cincin Keabadian Primordial',
-    badge: 'Primordial Sovereign',
-    title: 'The Primordial God',
-    desc: 'Artefak purba yang ditempa sebelum terciptanya bintang-bintang. Memiliki gravitasi semesta mutlak.',
-    recycleStardust: 1500
-  },
-  {
-    id: 'ancient_crown',
-    tier: 'ANCIENT',
-    rate: 0.4,
-    stars: '★★★★★★',
-    tag: '•',
-    color: 0x9B59B6,
-    name: 'Mahkota Dewa Semesta',
-    badge: 'Astral Overlord',
-    title: 'Lord of All Realities',
-    desc: 'Mahkota kosmik yang hanya bisa disentuh oleh entitas tertinggi penguasa multisemesta.',
-    recycleStardust: 1500
-  },
-  {
-    id: 'ancient_heart',
-    tier: 'ANCIENT',
-    rate: 0.4,
-    stars: '★★★★★★',
-    tag: '•',
-    color: 0x9B59B6,
-    name: 'Jantung Supernova Gelap',
-    badge: 'Cataclysmic Entity',
-    title: 'Void Destroyer',
-    desc: 'Pecahan inti galaksi purba yang menyerap seluruh cahaya dan materi di sekitarnya.',
-    recycleStardust: 1500
-  },
-  {
-    id: 'ancient_grimoire',
-    tier: 'ANCIENT',
-    rate: 0.4,
-    stars: '★★★★★★',
-    tag: '•',
-    color: 0x9B59B6,
-    name: 'Kitab Takdir Akasik',
-    badge: 'Keeper of Eternity',
-    title: 'Fate Architect',
-    desc: 'Naskah abadi yang mencatat takdir dan garis kehidupan setiap jiwa di alam eksistensi.',
-    recycleStardust: 1500
-  },
-  {
-    id: 'ancient_spear',
-    tier: 'ANCIENT',
-    rate: 0.4,
-    stars: '★★★★★★',
-    tag: '•',
-    color: 0x9B59B6,
-    name: 'Tombak Kehancuran Dimensi',
-    badge: 'Dimension Sunderer',
-    title: 'The Void Piercer',
-    desc: 'Tombak primordial yang mampu menembus batas ruang dan merobek dimensi hampa mutlak.',
-    recycleStardust: 1500
-  },
-  {
-    id: 'ancient_hourglass',
-    tier: 'ANCIENT',
-    rate: 0.4,
-    stars: '★★★★★★',
-    tag: '•',
-    color: 0x9B59B6,
-    name: 'Jam Pasir Waktu Kronos',
-    badge: 'Master of Timelines',
-    title: 'Eternity Weaver',
-    desc: 'Jam pasir purba berisi pasir nebula emas yang mengontrol perputaran roda masa lalu dan masa depan.',
-    recycleStardust: 1500
-  },
-  {
-    id: 'ancient_chalice',
-    tier: 'ANCIENT',
-    rate: 0.4,
-    stars: '★★★★★★',
-    tag: '•',
-    color: 0x9B59B6,
-    name: 'Cawan Nebula Purba',
-    badge: 'Astral Nectar Keeper',
-    title: 'Font of Immortality',
-    desc: 'Cawan suci yang memuat sari pati bintang awal alam semesta pembawa berkah kehidupan abadi.',
-    recycleStardust: 1500
-  },
-  {
-    id: 'ancient_eye',
-    tier: 'ANCIENT',
-    rate: 0.4,
-    stars: '★★★★★★',
-    tag: '•',
-    color: 0x9B59B6,
-    name: 'Mata Kebenaran Kosmik',
-    badge: 'Omniscient Gaze',
-    title: 'The All-Seeing God',
-    desc: 'Mata pusaka purba yang menyaksikan kelahiran jutaan galaksi dan takdir seluruh eksistensi.',
-    recycleStardust: 1500
-  },
-
-  // MYTHIC (1.5% Drop Rate — 5 Stars — Tahta Dewa Kosmik)
-  {
-    id: 'mythic_aegis',
-    tier: 'MYTHIC',
-    rate: 3,
-    stars: '★★★★★',
-    tag: '•',
-    color: 0xFF007F,
-    name: 'Cosmic Aegis of Infinity',
-    badge: 'Supreme Celestial',
-    title: 'Lord of Infinity',
-    desc: 'Pusaka kosmik primordial yang memancarkan energi tak terbatas.',
-    recycleStardust: 500
-  },
-  {
-    id: 'mythic_dragon',
-    tier: 'MYTHIC',
-    rate: 3,
-    stars: '★★★★★',
-    tag: '•',
-    color: 0xFF007F,
-    name: 'Aura of the Celestial Dragon',
-    badge: 'Dragon Sovereign',
-    title: 'Cosmic Dragon',
-    desc: 'Aura naga langit legendaris yang menggetarkan seisi galaksi.',
-    recycleStardust: 500
-  },
-  {
-    id: 'mythic_vinyl',
-    tier: 'MYTHIC',
-    rate: 3,
-    stars: '★★★★★',
-    tag: '•',
-    color: 0xFF007F,
-    name: 'Genesis Vinyl of Eternity',
-    badge: 'Master of Harmonies',
-    title: 'Eternal Maestro',
-    desc: 'Piringan hitam mitos yang memutar melodi awal mula alam semesta.',
-    recycleStardust: 500
-  },
-  {
-    id: 'mythic_scythe',
-    tier: 'MYTHIC',
-    rate: 3,
-    stars: '★★★★★',
-    tag: '•',
-    color: 0xFF007F,
-    name: 'Sabit Kematian Gerhana Kosmik',
-    badge: 'Eclipse Reaper',
-    title: 'Harbinger of Eclipse',
-    desc: 'Sabit raksasa beraura gerhana bulan merah yang mampu memotong koneksi jiwa musuh.',
-    recycleStardust: 500
-  },
-  {
-    id: 'mythic_phoenix',
-    tier: 'MYTHIC',
-    rate: 3,
-    stars: '★★★★★',
-    tag: '•',
-    color: 0xFF007F,
-    name: 'Bulu Phoenix Abadi Surya',
-    badge: 'Solar Rebirth',
-    title: 'Immortal Phoenix',
-    desc: 'Bulu emas abadi yang bangkit dari kobaran api inti bintang surya terpanas.',
-    recycleStardust: 500
-  },
-
-  // LEGENDARY (5.0% Drop Rate — 5 Stars — Tahta Sultan Server)
-  {
-    id: 'legendary_excalibur',
-    tier: 'LEGENDARY',
-    rate: 5,
-    stars: '★★★★★',
-    tag: '•',
-    color: 0xF1C40F,
-    name: 'Pedang Cahaya Bintang Excalibur',
-    badge: 'Radiant Champion',
-    title: 'Swordmaster of Stars',
-    desc: 'Pedang suci ksatria langit berbilah kristal fajar yang memancarkan kilau harapan abadi.',
-    recycleStardust: 300
-  },
-  {
-    id: 'leg_crown',
-    tier: 'LEGENDARY',
-    rate: 10,
-    stars: '★★★★★',
-    tag: '•',
-    color: 0xFEE75C,
-    name: 'Crown of Destiny',
-    badge: 'Sultan Mpruy',
-    title: 'Sovereign of Luck',
-    desc: 'Mahkota takdir berbalut emas murni. Kamu mendapatkan status kehormatan legenda!',
-    recycleStardust: 200
-  },
-  {
-    id: 'leg_star',
-    tier: 'LEGENDARY',
-    rate: 10,
-    stars: '★★★★★',
-    tag: '•',
-    color: 0xFEE75C,
-    name: 'Celestial Star Relic',
-    badge: 'Bintang Takdir',
-    title: 'Chosen by Cosmos',
-    desc: 'Semesta tersenyum padamu! Hoki seribu tahun telah tercurahkan kepadamu.',
-    recycleStardust: 200
-  },
-  {
-    id: 'leg_excalibur',
-    tier: 'LEGENDARY',
-    rate: 10,
-    stars: '★★★★★',
-    tag: '•',
-    color: 0xFEE75C,
-    name: 'Excalibur of the Dawn',
-    badge: 'Dawnblade Master',
-    title: 'Blade of Light',
-    desc: 'Pedang suci fajar yang menerangi jalan menuju kejayaan dan kehormatan server.',
-    recycleStardust: 200
-  },
-  {
-    id: 'leg_phoenix',
-    tier: 'LEGENDARY',
-    rate: 10,
-    stars: '★★★★★',
-    tag: '•',
-    color: 0xFEE75C,
-    name: 'Phoenix Flame Quill',
-    badge: 'Immortal Scribe',
-    title: 'Reborn Phoenix',
-    desc: 'Pena berbulu burung phoenix abadi yang menorehkan sejarah abadi.',
-    recycleStardust: 200
-  },
-  {
-    id: 'leg_chrono',
-    tier: 'LEGENDARY',
-    rate: 10,
-    stars: '★★★★★',
-    tag: '•',
-    color: 0xFEE75C,
-    name: 'Chrono Scepter',
-    badge: 'Time Traveler',
-    title: 'Master of Chronos',
-    desc: 'Tongkat pengendali waktu yang membekukan detik-detik keberuntunganmu.',
-    recycleStardust: 200
-  },
-
-  // EPIC (18.0% Drop Rate — 4 Stars)
-  {
-    id: 'epic_orb',
-    tier: 'EPIC',
-    rate: 20,
-    stars: '★★★★☆',
-    tag: '•',
-    color: 0x9B59B6,
-    name: 'Amethyst Crystal Orb',
-    badge: 'Gacha Lord',
-    title: 'Aura of Fortune',
-    desc: 'Aura mistis menyelimutimu. Tingkat keberuntunganmu di atas rata-rata!',
-    recycleStardust: 75
-  },
-  {
-    id: 'epic_shield',
-    tier: 'EPIC',
-    rate: 20,
-    stars: '★★★★☆',
-    tag: '•',
-    color: 0x9B59B6,
-    name: 'Midnight Guardian Shield',
-    badge: 'Guardian Angel',
-    title: 'Night Watcher',
-    desc: 'Simbol ketangguhan begadang di voice channel sampai subuh tanpa henti.',
-    recycleStardust: 75
-  },
-  {
-    id: 'epic_cloak',
-    tier: 'EPIC',
-    rate: 20,
-    stars: '★★★★☆',
-    tag: '•',
-    color: 0x9B59B6,
-    name: 'Shadow Assassin Cloak',
-    badge: 'Ghost Walker',
-    title: 'Silent Phantom',
-    desc: 'Jubah misterius yang membuatmu bergerak lincah dan elegan di server.',
-    recycleStardust: 75
-  },
-  {
-    id: 'epic_dagger',
-    tier: 'EPIC',
-    rate: 20,
-    stars: '★★★★☆',
-    tag: '•',
-    color: 0x9B59B6,
-    name: 'Frostfire Dagger',
-    badge: 'Frost Vanguard',
-    title: 'Twin Elementalist',
-    desc: 'Belati bertuah es dan api yang membekukan musuh sekaligus membakarnya.',
-    recycleStardust: 75
-  },
-  {
-    id: 'epic_cyber',
-    tier: 'EPIC',
-    rate: 20,
-    stars: '★★★★☆',
-    tag: '•',
-    color: 0x9B59B6,
-    name: 'Cyberpunk Hologram Key',
-    badge: 'Netrunner Elite',
-    title: 'Cyber Sovereign',
-    desc: 'Kunci enkripsi hologram untuk membobol brankas rahasia dunia siber.',
-    recycleStardust: 75
-  },
-  {
-    id: 'epic_harp',
-    tier: 'EPIC',
-    rate: 20,
-    stars: '★★★★☆',
-    tag: '•',
-    color: 0x9B59B6,
-    name: 'Thunderstorm Harp',
-    badge: 'Storm Bard',
-    title: 'Thunderstruck',
-    desc: 'Harpa petir yang menghasilkan alunan musik berdentum dahsyat.',
-    recycleStardust: 75
-  },
-  {
-    id: 'epic_grimoire',
-    tier: 'EPIC',
-    rate: 20,
-    stars: '★★★★☆',
-    tag: '•',
-    color: 0x9B59B6,
-    name: 'Tome of the Forgotten Eclipse',
-    badge: 'Umbral Sage',
-    title: 'Eclipse Scholar',
-    desc: 'Buku mantra kuno yang menyingkap misteri gerhana abadi.',
-    recycleStardust: 75
-  },
-  {
-    id: 'epic_mirror',
-    tier: 'EPIC',
-    rate: 20,
-    stars: '★★★★☆',
-    tag: '•',
-    color: 0x9B59B6,
-    name: 'Mirror of Infinite Reflections',
-    badge: 'Illusion Master',
-    title: 'Soul Reflector',
-    desc: 'Cermin ajaib yang merefleksikan dimensi paralel tanpa batas.',
-    recycleStardust: 75
-  },
-  {
-    id: 'epic_gauntlet',
-    tier: 'EPIC',
-    rate: 20,
-    stars: '★★★★☆',
-    tag: '•',
-    color: 0x9B59B6,
-    name: 'Titanium Gauntlet of Might',
-    badge: 'Titan Breaker',
-    title: 'Ironclad Juggernaut',
-    desc: 'Sarung tangan titanium yang mampu menghancurkan batu meteor.',
-    recycleStardust: 75
-  },
-  {
-    id: 'epic_lantern',
-    tier: 'EPIC',
-    rate: 20,
-    stars: '★★★★☆',
-    tag: '•',
-    color: 0x9B59B6,
-    name: 'Spectral Soul Lantern',
-    badge: 'Lantern Keeper',
-    title: 'Spirit Guide',
-    desc: 'Lentera arwah yang memandu jiwa pengelana melintasi kabut malam.',
-    recycleStardust: 75
-  },
-  {
-    id: 'epic_mask',
-    tier: 'EPIC',
-    rate: 20,
-    stars: '★★★★☆',
-    tag: '•',
-    color: 0x9B59B6,
-    name: 'Masquerade of the Silver Phantom',
-    badge: 'Phantom Masquerade',
-    title: 'Faceless Enigma',
-    desc: 'Topeng perak penuh teka-teki yang menyamarkan identitas sejati pemakainya.',
-    recycleStardust: 75
-  },
-  {
-    id: 'epic_bow',
-    tier: 'EPIC',
-    rate: 20,
-    stars: '★★★★☆',
-    tag: '•',
-    color: 0x9B59B6,
-    name: 'Windwalker Gale Bow',
-    badge: 'Gale Whisperer',
-    title: 'Tempest Archer',
-    desc: 'Busur panah badai yang meluncurkan anak panah secepat hembusan angin topan.',
-    recycleStardust: 75
-  },
-  {
-    id: 'epic_chalice',
-    tier: 'EPIC',
-    rate: 20,
-    stars: '★★★★☆',
-    tag: '•',
-    color: 0x9B59B6,
-    name: 'Chalice of Liquid Starlight',
-    badge: 'Celestial Cupbearer',
-    title: 'Starlight Alchemist',
-    desc: 'Cawan pualam berisi embun cahaya bintang penenang jiwa.',
-    recycleStardust: 75
-  },
-  {
-    id: 'epic_astrolabe',
-    tier: 'EPIC',
-    rate: 20,
-    stars: '★★★★☆',
-    tag: '•',
-    color: 0x9B59B6,
-    name: 'Ancient Brass Astrolabe',
-    badge: 'Cosmic Cartographer',
-    title: 'Constellation Cartographer',
-    desc: 'Alat penunjuk rasi bintang antik untuk navigasi antar semesta.',
-    recycleStardust: 75
-  },
-  {
-    id: 'epic_rune',
-    tier: 'EPIC',
-    rate: 20,
-    stars: '★★★★☆',
-    tag: '•',
-    color: 0x9B59B6,
-    name: 'Obsidian Rune of Destruction',
-    badge: 'Obsidian Warlock',
-    title: 'Rune Calamity',
-    desc: 'Batu rune obsidian berukir aksara sihir berdaya hancur tinggi.',
-    recycleStardust: 75
-  },
-  {
-    id: 'epic_pendulum',
-    tier: 'EPIC',
-    rate: 20,
-    stars: '★★★★☆',
-    tag: '•',
-    color: 0x9B59B6,
-    name: 'Voidwalker Echo Pendulum',
-    badge: 'Void Diver',
-    title: 'Echo Weaver',
-    desc: 'Bandul mistis yang berayun menembus batas ruang dan waktu.',
-    recycleStardust: 75
-  },
-
-  // RARE (35.0% Drop Rate — 3 Stars)
-  {
-    id: 'rare_clover',
-    tier: 'RARE',
-    rate: 32,
-    stars: '★★★☆☆',
-    tag: '•',
-    color: 0x3498DB,
-    name: 'Four-Leaf Clover Token',
-    badge: 'Lucky Explorer',
-    title: 'Blessed Soul',
-    desc: 'Jimat keberuntungan untuk menghadapi hari-hari penuh tugas dan tantangan.',
-    recycleStardust: 25
-  },
-  {
-    id: 'rare_coffee',
-    tier: 'RARE',
-    rate: 32,
-    stars: '★★★☆☆',
-    tag: '•',
-    color: 0x3498DB,
-    name: 'Eternal Espresso Cup',
-    badge: 'Kafein Booster',
-    title: 'Coffee Aficionado',
-    desc: 'Secangkir kopi yang tak pernah dingin untuk menemanimu ngobrol santai.',
-    recycleStardust: 25
-  },
-  {
-    id: 'rare_gamepad',
-    tier: 'RARE',
-    rate: 32,
-    stars: '★★★☆☆',
-    tag: '•',
-    color: 0x3498DB,
-    name: 'Golden Gamepad Artifact',
-    badge: 'Pro Gamer',
-    title: 'Squad MVP',
-    desc: 'Simbol pemain clutch paling andal dan berprestasi di seluruh server.',
-    recycleStardust: 25
-  },
-  {
-    id: 'rare_cassette',
-    tier: 'RARE',
-    rate: 32,
-    stars: '★★★☆☆',
-    tag: '•',
-    color: 0x3498DB,
-    name: 'Neon Cassette Tape',
-    badge: 'Retro Vibe',
-    title: 'Synthwave Nomad',
-    desc: 'Kaset pita neon berisikan lagu-lagu nostalgia 80-an yang syahdu.',
-    recycleStardust: 25
-  },
-  {
-    id: 'rare_compass',
-    tier: 'RARE',
-    rate: 32,
-    stars: '★★★☆☆',
-    tag: '•',
-    color: 0x3498DB,
-    name: 'Starlight Compass',
-    badge: 'Astral Navigator',
-    title: 'Wayfarer',
-    desc: 'Kompas bercahaya bintang yang selalu menuntunmu ke arah yang tepat.',
-    recycleStardust: 25
-  },
-  {
-    id: 'rare_bookmark',
-    tier: 'RARE',
-    rate: 32,
-    stars: '★★★☆☆',
-    tag: '•',
-    color: 0x3498DB,
-    name: 'Enchanted Bookmark',
-    badge: 'Lore Keeper',
-    title: 'Scholar of Whispers',
-    desc: 'Pembatas buku sihir yang mengingat setiap lembar kisah server.',
-    recycleStardust: 25
-  },
-  {
-    id: 'rare_conch',
-    tier: 'RARE',
-    rate: 32,
-    stars: '★★★☆☆',
-    tag: '•',
-    color: 0x3498DB,
-    name: 'Whispering Conch',
-    badge: 'Ocean Listener',
-    title: 'Deep Sea Echo',
-    desc: 'Kerang laut mistis yang membisikkan rahasia gelombang suara samudra.',
-    recycleStardust: 25
-  },
-  {
-    id: 'rare_prism',
-    tier: 'RARE',
-    rate: 32,
-    stars: '★★★☆☆',
-    tag: '•',
-    color: 0x3498DB,
-    name: 'Prismatic Crystal Shard',
-    badge: 'Prism Weaver',
-    title: 'Spectrum Artist',
-    desc: 'Prisma kristal yang membiaskan cahaya redup menjadi pelangi memukau.',
-    recycleStardust: 25
-  },
-  {
-    id: 'rare_dice',
-    tier: 'RARE',
-    rate: 32,
-    stars: '★★★☆☆',
-    tag: '•',
-    color: 0x3498DB,
-    name: 'Enchanted Obsidian Dice',
-    badge: 'Dice Gambler',
-    title: 'High Roller',
-    desc: 'Dadu hitam bertuah yang selalu membawa keberuntungan bagi pelemparnya.',
-    recycleStardust: 25
-  },
-  {
-    id: 'rare_magnifier',
-    tier: 'RARE',
-    rate: 32,
-    stars: '★★★☆☆',
-    tag: '•',
-    color: 0x3498DB,
-    name: 'Detective Brass Monocle',
-    badge: 'Master Sleuth',
-    title: 'Truth Seeker',
-    desc: 'Kaca pembesar kuno yang menyingkap petunjuk tersembunyi.',
-    recycleStardust: 25
-  },
-  {
-    id: 'rare_quill',
-    tier: 'RARE',
-    rate: 32,
-    stars: '★★★☆☆',
-    tag: '•',
-    color: 0x3498DB,
-    name: 'Midnight Silver Inkpot',
-    badge: 'Poet of Shadows',
-    title: 'Ink Scribe',
-    desc: 'Tempat tinta perak berisi cairan hitam berkilau untuk menulis puisi malam.',
-    recycleStardust: 25
-  },
-  {
-    id: 'rare_fossil',
-    tier: 'RARE',
-    rate: 32,
-    stars: '★★★☆☆',
-    tag: '•',
-    color: 0x3498DB,
-    name: 'Amber Trilobite Fossil',
-    badge: 'Fossil Hunter',
-    title: 'Ancient Paleontologist',
-    desc: 'Fosil trilobita purba yang terperangkap sempurna di dalam getah ambar.',
-    recycleStardust: 25
-  },
-  {
-    id: 'rare_hourglass',
-    tier: 'RARE',
-    rate: 32,
-    stars: '★★★☆☆',
-    tag: '•',
-    color: 0x3498DB,
-    name: 'Miniature Sand Hourglass',
-    badge: 'Sand Watcher',
-    title: 'Patience Virtuoso',
-    desc: 'Jam pasir kecil berisi butiran pasir emas penanda kesabaran.',
-    recycleStardust: 25
-  },
-  {
-    id: 'rare_feather',
-    tier: 'RARE',
-    rate: 32,
-    stars: '★★★☆☆',
-    tag: '•',
-    color: 0x3498DB,
-    name: 'Gilded Falcon Feather',
-    badge: 'Falcon Talon',
-    title: 'Sky Wanderer',
-    desc: 'Bulu elang berlapis emas simbol kebebasan di angkasa.',
-    recycleStardust: 25
-  },
-  {
-    id: 'rare_crystal',
-    tier: 'RARE',
-    rate: 32,
-    stars: '★★★☆☆',
-    tag: '•',
-    color: 0x3498DB,
-    name: 'Glowing Quartz Geode',
-    badge: 'Gemstone Crafter',
-    title: 'Mineral Whisperer',
-    desc: 'Geoda kuarsa alami yang memancarkan pendaran cahaya lembut.',
-    recycleStardust: 25
-  },
-  {
-    id: 'rare_telescope',
-    tier: 'RARE',
-    rate: 32,
-    stars: '★★★☆☆',
-    tag: '•',
-    color: 0x3498DB,
-    name: 'Pocket Brass Telescope',
-    badge: 'Sky Scout',
-    title: 'Horizon Watcher',
-    desc: 'Teropong saku kuningan untuk memandang batas cakrawala.',
-    recycleStardust: 25
-  },
-  {
-    id: 'rare_bell',
-    tier: 'RARE',
-    rate: 32,
-    stars: '★★★☆☆',
-    tag: '•',
-    color: 0x3498DB,
-    name: 'Windchime of Harmony',
-    badge: 'Zen Master',
-    title: 'Serene Melodist',
-    desc: 'Genta angin yang berdentang merdu saat tertiup angin sepoi-sepoi.',
-    recycleStardust: 25
-  },
-  {
-    id: 'rare_map',
-    tier: 'RARE',
-    rate: 32,
-    stars: '★★★☆☆',
-    tag: '•',
-    color: 0x3498DB,
-    name: 'Old Parchment Treasure Map',
-    badge: 'Trailblazer',
-    title: 'Fortune Seeker',
-    desc: 'Peta harta karun usang bertanda silang merah penuh misteri.',
-    recycleStardust: 25
-  },
-
-  // COMMON (40.0% Drop Rate — 2 Stars)
-  {
-    id: 'com_fishbone',
-    tier: 'COMMON',
-    rate: 35,
-    stars: '★★☆☆☆',
-    tag: '•',
-    color: 0x95A5A6,
-    name: 'Mysterious Fish Bone',
-    badge: null,
-    title: null,
-    desc: 'Hanya tulang sisa makan siang. Jangan patah arang, coba lagi besok!',
-    recycleStardust: 10
-  },
-  {
-    id: 'com_sock',
-    tier: 'COMMON',
-    rate: 35,
-    stars: '★★☆☆☆',
-    tag: '•',
-    color: 0x95A5A6,
-    name: 'Vintage Cozy Sock',
-    badge: null,
-    title: null,
-    desc: 'Wangi-wangi nostalgia. Lumayan untuk menghangatkan malam di kamar.',
-    recycleStardust: 10
-  },
-  {
-    id: 'com_paper',
-    tier: 'COMMON',
-    rate: 35,
-    stars: '★★☆☆☆',
-    tag: '•',
-    color: 0x95A5A6,
-    name: 'Lucky Fortune Paper',
-    badge: null,
-    title: null,
-    desc: 'Catatan kecil bertuliskan: "Hari esok pasti akan jauh lebih cerah!"',
-    recycleStardust: 10
-  },
-  {
-    id: 'com_coin',
-    tier: 'COMMON',
-    rate: 35,
-    stars: '★★☆☆☆',
-    tag: '•',
-    color: 0x95A5A6,
-    name: 'Rusty Copper Coin',
-    badge: null,
-    title: null,
-    desc: 'Koin tembaga kuno berkarat. Bisa dilebur menjadi Stardust murni!',
-    recycleStardust: 10
-  },
-  {
-    id: 'com_tea',
-    tier: 'COMMON',
-    rate: 35,
-    stars: '★★☆☆☆',
-    tag: '•',
-    color: 0x95A5A6,
-    name: 'Warm Green Tea Cup',
-    badge: null,
-    title: null,
-    desc: 'Secangkir teh hijau hangat yang menenangkan pikiran setelah lelah beraktivitas.',
-    recycleStardust: 10
-  },
-  {
-    id: 'com_lint',
-    tier: 'COMMON',
-    rate: 35,
-    stars: '★★☆☆☆',
-    tag: '•',
-    color: 0x95A5A6,
-    name: 'Pocket Lint of Wisdom',
-    badge: null,
-    title: null,
-    desc: 'Gumpalan benang di kantong celana. Katanya membawa hoki tersembunyi.',
-    recycleStardust: 10
-  },
-  {
-    id: 'com_donut',
-    tier: 'COMMON',
-    rate: 35,
-    stars: '★★☆☆☆',
-    tag: '•',
-    color: 0x95A5A6,
-    name: 'Half-Eaten Donut',
-    badge: null,
-    title: null,
-    desc: 'Donat cokelat meses yang tersisa separuh. Masih manis dan renyah kok!',
-    recycleStardust: 10
-  },
-  {
-    id: 'com_battery',
-    tier: 'COMMON',
-    rate: 35,
-    stars: '★★☆☆☆',
-    tag: '•',
-    color: 0x95A5A6,
-    name: 'Pixelated Battery',
-    badge: null,
-    title: null,
-    desc: 'Baterai 8-bit tua dengan sisa daya 1%. Masih bisa dipakai nyalakan lampu senter.',
-    recycleStardust: 10
-  },
-  {
-    id: 'com_tape',
-    tier: 'COMMON',
-    rate: 35,
-    stars: '★★☆☆☆',
-    tag: '•',
-    color: 0x95A5A6,
-    name: 'Duct Tape of Destiny',
-    badge: null,
-    title: null,
-    desc: 'Lakban serbaguna yang mampu merekatkan hubungan yang hampir retak.',
-    recycleStardust: 10
-  },
-  {
-    id: 'com_duck',
-    tier: 'COMMON',
-    rate: 35,
-    stars: '★★☆☆☆',
-    tag: '•',
-    color: 0x95A5A6,
-    name: 'Squeaky Rubber Duck',
-    badge: null,
-    title: null,
-    desc: 'Bebek karet kuning berbunyi kwek-kwek untuk teman curhat dan debugging.',
-    recycleStardust: 10
-  },
-  {
-    id: 'com_pencil',
-    tier: 'COMMON',
-    rate: 35,
-    stars: '★★☆☆☆',
-    tag: '•',
-    color: 0x95A5A6,
-    name: 'Sharpened Wooden Pencil',
-    badge: null,
-    title: null,
-    desc: 'Pensil kayu runcing 2B. Siap dipakai untuk mencatat ide cemerlang.',
-    recycleStardust: 10
-  },
-  {
-    id: 'com_stapler',
-    tier: 'COMMON',
-    rate: 35,
-    stars: '★★☆☆☆',
-    tag: '•',
-    color: 0x95A5A6,
-    name: 'Mini Blue Stapler',
-    badge: null,
-    title: null,
-    desc: 'Hekter kecil warna biru. Selalu setia merapikan lembaran kertas yang berserakan.',
-    recycleStardust: 10
-  },
-  {
-    id: 'com_eraser',
-    tier: 'COMMON',
-    rate: 35,
-    stars: '★★☆☆☆',
-    tag: '•',
-    color: 0x95A5A6,
-    name: 'Scented Strawberry Eraser',
-    badge: null,
-    title: null,
-    desc: 'Penghapus wangi stroberi yang manis. Menghapus kesalahan tanpa bekas.',
-    recycleStardust: 10
-  },
-  {
-    id: 'com_button',
-    tier: 'COMMON',
-    rate: 35,
-    stars: '★★☆☆☆',
-    tag: '•',
-    color: 0x95A5A6,
-    name: 'Loose Mother-of-Pearl Button',
-    badge: null,
-    title: null,
-    desc: 'Kancing kemeja kulit kerang yang terlepas. Mengkilap saat terkena cahaya.',
-    recycleStardust: 10
-  },
-  {
-    id: 'com_keychain',
-    tier: 'COMMON',
-    rate: 35,
-    stars: '★★☆☆☆',
-    tag: '•',
-    color: 0x95A5A6,
-    name: 'Fuzzy Dice Keychain',
-    badge: null,
-    title: null,
-    desc: 'Gantungan kunci dadu berbulu lembut untuk kunci loker atau kamar.',
-    recycleStardust: 10
-  },
-  {
-    id: 'com_origami',
-    tier: 'COMMON',
-    rate: 35,
-    stars: '★★☆☆☆',
-    tag: '•',
-    color: 0x95A5A6,
-    name: 'Folded Origami Crane',
-    badge: null,
-    title: null,
-    desc: 'Bangau kertas lipat buatan tangan simbol doa dan harapan baik.',
-    recycleStardust: 10
-  },
-  {
-    id: 'com_sticker',
-    tier: 'COMMON',
-    rate: 35,
-    stars: '★★☆☆☆',
-    tag: '•',
-    color: 0x95A5A6,
-    name: 'Peeling Hologram Sticker',
-    badge: null,
-    title: null,
-    desc: 'Stiker hologram lawas yang ujungnya mulai mengelupas.',
-    recycleStardust: 10
-  },
-  {
-    id: 'com_mug',
-    tier: 'COMMON',
-    rate: 35,
-    stars: '★★☆☆☆',
-    tag: '•',
-    color: 0x95A5A6,
-    name: 'Cracked Ceramic Mug',
-    badge: null,
-    title: null,
-    desc: 'Cangkir keramik retak sedikit tapi masih setia menemani kopi pagi.',
-    recycleStardust: 10
-  },
-  {
-    id: 'com_marble',
-    tier: 'COMMON',
-    rate: 35,
-    stars: '★★☆☆☆',
-    tag: '•',
-    color: 0x95A5A6,
-    name: 'Swirly Glass Marble',
-    badge: null,
-    title: null,
-    desc: 'Kelereng kaca bermotif pusaran warna warni kenangan masa kecil.',
-    recycleStardust: 10
-  },
-  {
-    id: 'com_yarn',
-    tier: 'COMMON',
-    rate: 35,
-    stars: '★★☆☆☆',
-    tag: '•',
-    color: 0x95A5A6,
-    name: 'Tangled Red Yarn',
-    badge: null,
-    title: null,
-    desc: 'Gulungan benang wol merah yang sedikit kusut tapi hangat.',
-    recycleStardust: 10
-  },
-  {
-    id: 'com_paperclip',
-    tier: 'COMMON',
-    rate: 35,
-    stars: '★★☆☆☆',
-    tag: '•',
-    color: 0x95A5A6,
-    name: 'Twisted Silver Paperclip',
-    badge: null,
-    title: null,
-    desc: 'Klip kertas perak yang dibengkokkan jadi hiasan kawat sederhana.',
-    recycleStardust: 10
-  },
-  {
-    id: 'com_pebble',
-    tier: 'COMMON',
-    rate: 35,
-    stars: '★★☆☆☆',
-    tag: '•',
-    color: 0x95A5A6,
-    name: 'Smooth River Pebble',
-    badge: null,
-    title: null,
-    desc: 'Batu kerikil sungai halus yang nyaman digenggam di telapak tangan.',
-    recycleStardust: 10
-  }
-];
+const { GACHA_ITEMS } = require('../utils/relicCatalog');
 
 /**
  * Konfigurasi Tahta Role (Skema C: Hanya Mythic & Legendary)
@@ -3447,13 +2420,13 @@ function rollSingleGacha(userData, guildId = null, guild = null) {
   const pityEpic = userData.pityEpic || 0;
   const pityLeg = userData.pityLegendary || 0;
 
-  let transRate = 0.1;
-  let ancientRate = 0.4;
+  let transRate = 0.01;
+  let ancientRate = 0.04;
   let mythicRate = 1.5;
   let legRate = 5.0;
   let epicRate = 18.0;
   let rareRate = 35.0;
-  let commonRate = 40.0;
+  let commonRate = 40.45;
 
   // Cek apakah ada Server Rate Boost Event aktif di guild ini
   if (guildId) {
@@ -3461,8 +2434,8 @@ function rollSingleGacha(userData, guildId = null, guild = null) {
     const boost = settingsData[guildId]?.rateBoost;
     if (boost && boost.expiresAt > Date.now()) {
       const mult = boost.multiplier || 2;
-      if (boost.tier === 'TRANSCENDENT') transRate = Math.min(transRate * mult, 5);
-      else if (boost.tier === 'ANCIENT') ancientRate = Math.min(ancientRate * mult, 10);
+      if (boost.tier === 'TRANSCENDENT') transRate = Math.min(transRate * mult, 0.1);
+      else if (boost.tier === 'ANCIENT') ancientRate = Math.min(ancientRate * mult, 0.5);
       else if (boost.tier === 'MYTHIC') mythicRate = Math.min(mythicRate * mult, 20);
       else if (boost.tier === 'LEGENDARY') legRate = Math.min(legRate * mult, 35);
       else if (boost.tier === 'EPIC') epicRate = Math.min(epicRate * mult, 50);
@@ -3484,17 +2457,17 @@ function rollSingleGacha(userData, guildId = null, guild = null) {
   // 1. HARD PITY TRIGGER (25 Pulls for Legendary+, 10 Pulls for Epic+)
   if (pityLeg >= 24) {
     const subRand = Math.random() * 100;
-    if (subRand < 1) targetTier = 'TRANSCENDENT';    // 1% Transcendent
-    else if (subRand < 6) targetTier = 'ANCIENT';   // 5% Ancient
-    else if (subRand < 26) targetTier = 'MYTHIC';   // 20% Mythic
-    else targetTier = 'LEGENDARY';                  // 74% Legendary
+    if (subRand < 0.02) targetTier = 'TRANSCENDENT';  // 0.02% Transcendent (Ultra Langka)
+    else if (subRand < 0.10) targetTier = 'ANCIENT';  // 0.08% Ancient (Sangat Langka)
+    else if (subRand < 20) targetTier = 'MYTHIC';     // 19.90% Mythic
+    else targetTier = 'LEGENDARY';                    // 80.00% Legendary
   } else if (pityEpic >= 9) {
     const subRand = Math.random() * 100;
-    if (subRand < 0.5) targetTier = 'TRANSCENDENT'; // 0.5% Transcendent
-    else if (subRand < 2.5) targetTier = 'ANCIENT'; // 2% Ancient
-    else if (subRand < 10) targetTier = 'MYTHIC';   // 7.5% Mythic
-    else if (subRand < 35) targetTier = 'LEGENDARY';// 25% Legendary
-    else targetTier = 'EPIC';                       // 65% Epic
+    if (subRand < 0.01) targetTier = 'TRANSCENDENT';  // 0.01% Transcendent
+    else if (subRand < 0.05) targetTier = 'ANCIENT';  // 0.04% Ancient
+    else if (subRand < 5) targetTier = 'MYTHIC';      // 4.95% Mythic
+    else if (subRand < 25) targetTier = 'LEGENDARY';  // 20.00% Legendary
+    else targetTier = 'EPIC';                         // 75.00% Epic
   } else {
     // Normal Probabilities dengan ambang batas kumulatif
     const thTrans = transRate;
@@ -3705,11 +2678,11 @@ function createPullPanelPayload(guild) {
       `Selamat datang di saluran **Tarik Gacha** ${guild ? guild.name : ''}!\n\n` +
       `Gunakan tiket gacha kamu untuk membuka kotak misteri, mengumpulkan relik legenda, dan memperebutkan tahta server!\n\n` +
       `**Peluang Kelangkaan Relik:**\n` +
-      `• **TRANSCENDENT (0.1%):** Kasta Transenden Kosmik Tertinggi (7 Bintang • Eksklusif 1 Relik per Server)\n` +
-      `• **ANCIENT (0.4%):** Relik Primordial Semesta (6 Bintang • Eksklusif 1 Relik per Server)\n` +
+      `• **TRANSCENDENT (0.01%):** Kasta Transenden Kosmik Tertinggi (7 Bintang • Eksklusif 1 Relik per Server)\n` +
+      `• **ANCIENT (0.04%):** Relik Primordial Semesta (6 Bintang • Eksklusif 1 Relik per Server)\n` +
       `• **MYTHIC (1.5%):** Tahta Dewa Kosmik (Maksimal 3 Kursi • Permanen)\n` +
       `• **LEGENDARY (5.0%):** Tahta Sultan Server (Maksimal 5 Kursi • Permanen)\n` +
-      `• **EPIC (18.0%)** • **RARE (35.0%)** • **COMMON (40.0%)**\n\n` +
+      `• **EPIC (18.0%)** • **RARE (35.0%)** • **COMMON (40.45%)**\n\n` +
       `**Sistem Jaminan (Pity System):**\n` +
       `• Garansi minimal 1x **EPIC+** setiap 10 tarikan.\n` +
       `• Garansi minimal 1x **LEGENDARY+** pada tarikan ke-25.\n\n` +
@@ -4319,10 +3292,12 @@ async function broadcastJackpot(guild, member, item, client, options = {}) {
       await client.channels.fetch(targetChannelId).catch(() => null);
     if (!channel || !channel.isTextBased()) return;
 
-    let embedColor = 0xFEE75C;
-    if (item.tier === 'TRANSCENDENT') embedColor = 0x00FFFF;
-    else if (item.tier === 'ANCIENT') embedColor = 0x9B59B6;
-    else if (item.tier === 'MYTHIC') embedColor = 0xFF007F;
+    const embedColor = item.color || (
+      item.tier === 'TRANSCENDENT' ? 0x00FFFF
+        : item.tier === 'ANCIENT' ? 0x9B59B6
+        : item.tier === 'MYTHIC' ? 0xFF007F
+        : 0xFEE75C
+    );
 
     const user = member?.user || member;
     const avatar = user?.displayAvatarURL ? user.displayAvatarURL({ dynamic: true }) : null;
@@ -6083,7 +5058,11 @@ async function executeGachaShopRecycle(interaction, client) {
     }
   }
 
-  const distinctNames = Object.keys(counts);
+  const distinctNames = Object.keys(counts).sort((a, b) => {
+    const itemA = GACHA_ITEMS.find(g => g.name === a);
+    const itemB = GACHA_ITEMS.find(g => g.name === b);
+    return (TIER_RANK[itemA?.tier] ?? 0) - (TIER_RANK[itemB?.tier] ?? 0);
+  });
   const options = distinctNames.slice(0, 25).map(name => {
     const item = GACHA_ITEMS.find(g => g.name === name);
     const dust = item ? (item.recycleStardust || 25) : 25;
@@ -6255,14 +5234,15 @@ async function executeGachaRates(interaction) {
     .setDescription(
       `Sistem Gacha dilengkapi dengan **Kursi Tahta Terbatas, Reset Musiman & Clash of Thrones**.\n` +
       boostNotice +
-      `\n**Drop Rate & Alokasi Tahta:**\n` +
-      `• **TRANSCENDENT (0.1%):** Kasta Transenden Kosmik Tertinggi (7 Bintang • Eksklusif 1 Relik per Server) • Daur ulang: +3,500 Dust\n` +
-      `• **ANCIENT (0.4%):** Relik Purba Primordial (6 Bintang • Eksklusif 1 Relik per Server) • Daur ulang: +1,500 Dust\n` +
-      `• **MYTHIC (1.5%):** Tahta **3 Kursi Maksimal** • Role Permanen • Daur ulang: +800 Dust\n` +
-      `• **LEGENDARY (5.0%):** Tahta **5 Kursi Maksimal** • Role Permanen • Daur ulang: +300 Dust\n` +
-      `• **EPIC (18%):** Relik Koleksi & Lencana • Daur ulang: +100 Dust\n` +
-      `• **RARE (35%):** Relik Koleksi • Daur ulang: +35 Dust\n` +
-      `• **COMMON (40%):** Benda santai • Daur ulang: +15 Dust\n\n` +
+      `\n**Drop Rate & Alokasi Tahta (${GACHA_ITEMS.length} Total Relik):**\n` +
+      `• **TRANSCENDENT (0.01%):** Kasta Transenden Kosmik Tertinggi (7 Bintang • Eksklusif 1 Relik per Server) • Daur ulang: +3,500 Dust\n` +
+      `• **ANCIENT (0.04%):** Relik Purba Primordial (6 Bintang • Eksklusif 1 Relik per Server) • Daur ulang: +1,500 Dust\n` +
+      `• **MYTHIC (1.5%):** Tahta **3 Kursi Maksimal** • Role Permanen • Daur ulang: +500 Dust\n` +
+      `• **LEGENDARY (5.0%):** Tahta **5 Kursi Maksimal** • Role Permanen • Daur ulang: +200 s/d +300 Dust\n` +
+      `• **EPIC (18.0%):** Relik Koleksi & Lencana • Daur ulang: +75 Dust\n` +
+      `• **RARE (35.0%):** Relik Koleksi • Daur ulang: +25 Dust\n` +
+      `• **COMMON (40.45%):** Benda santai • Daur ulang: +10 Dust\n\n` +
+      `💡 *Relik Limited (Transcendent & Ancient) memiliki drop rate ultra-langka untuk menjaga persaingan kompetitif, serta setiap relik memiliki warna unik berbeda-beda.*\n\n` +
       `**Sistem Reset Season Bulanan (Setiap Tanggal 1):**\n` +
       `• Setiap tanggal 1, seluruh relik & gelar direset dan dikonversi menjadi **Stardust** serta **Tiket Gacha Modal Musim Baru**.\n` +
       `• Member dengan koleksi **Relik & Gelar terbanyak** dinobatkan menyandang **Role Juara Season** eksklusif yang berpindah setiap musim!\n\n` +
@@ -6463,9 +5443,9 @@ async function executeGachaDuelHelp(interaction) {
 }
 
 /**
- * Handle Album Display Logic
+ * Handle Album Display Logic (Paginated per Tier)
  */
-async function executeGachaAlbum(interaction) {
+async function executeGachaAlbum(interaction, selectedTier = 'TRANSCENDENT', page = 1, options = {}) {
   const guildId = interaction.guild.id;
   const userId = interaction.user.id;
   const gachaData = storage.read('gacha_data');
@@ -6473,267 +5453,328 @@ async function executeGachaAlbum(interaction) {
 
   const tiers = ['TRANSCENDENT', 'ANCIENT', 'MYTHIC', 'LEGENDARY', 'EPIC', 'RARE', 'COMMON'];
   const tierHeaders = {
-    TRANSCENDENT: '✦ TRANSCENDENT (0.1%)',
-    ANCIENT: 'ANCIENT (0.4%)',
-    MYTHIC: 'MYTHIC (1.5%)',
-    LEGENDARY: 'LEGENDARY (5.0%)',
-    EPIC: 'EPIC (18.0%)',
-    RARE: 'RARE (35.0%)',
-    COMMON: 'COMMON (40.0%)'
+    TRANSCENDENT: '✦ TRANSCENDENT (0.01%)',
+    ANCIENT: '◈ ANCIENT (0.04%)',
+    MYTHIC: '★ MYTHIC (1.5%)',
+    LEGENDARY: '★ LEGENDARY (5.0%)',
+    EPIC: '◆ EPIC (18.0%)',
+    RARE: '◆ RARE (35.0%)',
+    COMMON: '• COMMON (40.45%)'
+  };
+  const tierColors = {
+    TRANSCENDENT: 0x00FFFF,
+    ANCIENT: 0x9B59B6,
+    MYTHIC: 0xFF007F,
+    LEGENDARY: 0xFEE75C,
+    EPIC: 0x8E44AD,
+    RARE: 0x3498DB,
+    COMMON: 0x95A5A6
   };
 
-  const embed = new EmbedBuilder()
-    .setColor(0x2B2D31)
-    .setTitle('Album Koleksi Relik Server')
-    .setDescription(
-      `Daftar seluruh relik yang tersedia di server **${interaction.guild.name}**.\n\n` +
-      `**Koleksi Saat Ini:** **${userData.inventory.length}/${GACHA_ITEMS.length} Item** (${Math.round((userData.inventory.length / GACHA_ITEMS.length) * 100)}%)`
-    );
+  const activeTier = tiers.includes(selectedTier) ? selectedTier : 'TRANSCENDENT';
+  const tierItems = GACHA_ITEMS.filter(i => i.tier === activeTier);
+  const perPage = 15;
+  const totalPages = Math.max(1, Math.ceil(tierItems.length / perPage));
+  const safePage = Math.max(1, Math.min(totalPages, Number(page) || 1));
 
-  tiers.forEach(tier => {
-    const items = GACHA_ITEMS.filter(i => i.tier === tier);
-    const list = items.map(item => {
-      const has = userData.inventory.includes(item.name);
-      const icon = has ? '[✓]' : '[ ]';
-      return `${icon} **${item.name}**`;
-    }).join('\n');
+  const startIdx = (safePage - 1) * perPage;
+  const pageItems = tierItems.slice(startIdx, startIdx + perPage);
 
-    embed.addFields({
-      name: `${tierHeaders[tier]} (${items.length} Item)`,
-      value: list || '_Tidak ada item_',
-      inline: false
-    });
+  const ownedInTier = tierItems.filter(i => userData.inventory.includes(i.name)).length;
+  const tierSummaryLines = tiers.map(t => {
+    const itemsInT = GACHA_ITEMS.filter(i => i.tier === t);
+    const ownedT = itemsInT.filter(i => userData.inventory.includes(i.name)).length;
+    const marker = t === activeTier ? '▸ ' : '';
+    return `${marker}**${t}:** ${ownedT}/${itemsInT.length}`;
   });
 
-  embed.setFooter({ text: 'Gunakan /gacha pull untuk membuka relik baru' });
-  if (interaction.replied || interaction.deferred) {
-    return interaction.editReply({ embeds: [embed] });
+  const itemListText = pageItems.map((item, idx) => {
+    const has = userData.inventory.includes(item.name);
+    const icon = has ? '[✓]' : '[ ]';
+    const hexColor = `#${item.color.toString(16).padStart(6, '0').toUpperCase()}`;
+    return `\`#${String(startIdx + idx + 1).padStart(2, '0')}\` ${icon} **${item.name}** \`(${hexColor})\``;
+  }).join('\n') || '_Tidak ada item_';
+
+  const embed = new EmbedBuilder()
+    .setColor(tierColors[activeTier] || 0x2B2D31)
+    .setTitle(`Album Koleksi Relik Server — ${tierHeaders[activeTier]}`)
+    .setDescription(
+      `Daftar relik di server **${interaction.guild.name}** (Setiap relik memiliki warna HEX unik).\n\n` +
+      `**Total Koleksi Kamu:** **${userData.inventory.length}/${GACHA_ITEMS.length} Item** (${Math.round((userData.inventory.length / GACHA_ITEMS.length) * 100)}%)\n` +
+      `**Koleksi Tier ${activeTier}:** **${ownedInTier}/${tierItems.length} Item**\n\n` +
+      `${tierSummaryLines.slice(0, 4).join(' • ')}\n${tierSummaryLines.slice(4).join(' • ')}\n\n` +
+      `**Daftar Relik ${activeTier} (Halaman ${safePage}/${totalPages}):**\n` +
+      `${itemListText}`
+    )
+    .setFooter({ text: `Pilih kategori tier atau navigasi halaman di bawah • Total ${GACHA_ITEMS.length} Relik` });
+
+  const tierSelect = new StringSelectMenuBuilder()
+    .setCustomId(`gacha_album_tier:${userId}`)
+    .setPlaceholder('Pilih Kategori Tier Album...')
+    .addOptions(
+      tiers.map(t => {
+        const itemsInT = GACHA_ITEMS.filter(i => i.tier === t);
+        const ownedT = itemsInT.filter(i => userData.inventory.includes(i.name)).length;
+        return {
+          label: `${tierHeaders[t]} (${ownedT}/${itemsInT.length})`.slice(0, 100),
+          description: `Lihat daftar ${itemsInT.length} relik tier ${t}`.slice(0, 100),
+          value: t,
+          default: t === activeTier
+        };
+      })
+    );
+
+  const selectRow = new ActionRowBuilder().addComponents(tierSelect);
+  const navRow = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`gacha_btn_album_page:${activeTier}:${safePage - 1}`)
+      .setLabel('◀ Sebelumnya')
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(safePage <= 1),
+    new ButtonBuilder()
+      .setCustomId('gacha_btn_album_noop')
+      .setLabel(`Hal ${safePage} / ${totalPages}`)
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(true),
+    new ButtonBuilder()
+      .setCustomId(`gacha_btn_album_page:${activeTier}:${safePage + 1}`)
+      .setLabel('Berikutnya ▶')
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(safePage >= totalPages),
+    new ButtonBuilder()
+      .setCustomId('gacha_btn_inv')
+      .setLabel('Cek Inventory')
+      .setStyle(ButtonStyle.Primary)
+  );
+
+  const payload = { embeds: [embed], components: [selectRow, navRow] };
+  if (options.isUpdate && !interaction.deferred && !interaction.replied) {
+    return interaction.update(payload);
   }
-  return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
+  if (interaction.replied || interaction.deferred) {
+    return interaction.editReply(payload);
+  }
+  return interaction.reply({ ...payload, flags: MessageFlags.Ephemeral });
 }
 
-const LIMITED_RELIC_REGISTRY = {
-  // === TIER TRANSCENDENT (7 Stars - Ultra Limited Kosmik) ===
-  trans_blade: {
-    key: 'trans_blade',
-    tier: 'TRANSCENDENT',
-    stars: '★★★★★★★',
-    name: 'Pedang Pemutus Realitas Genesis',
+const LIMITED_RELIC_ASSETS = {
+  transcendent_blade: {
+    legacyKey: 'trans_blade',
     file: 'transcendent_blade.jpg',
-    imageUrl: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=800&q=80',
-    value: '3.500.000 Stardust',
-    desc: 'Pedang transenden yang ditempa dari percikan ledakan Big Bang pertama. Mampu membelah struktur dimensi multisemesta.'
+    imageUrl: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=800&q=80'
   },
-  trans_orb: {
-    key: 'trans_orb',
-    tier: 'TRANSCENDENT',
-    stars: '★★★★★★★',
-    name: 'Bola Singularitas Tak Terhingga',
+  transcendent_orb: {
+    legacyKey: 'trans_orb',
     file: 'transcendent_orb.jpg',
-    imageUrl: 'https://images.unsplash.com/photo-1506703719100-a0f3a48c0f86?auto=format&fit=crop&w=800&q=80',
-    value: '3.500.000 Stardust',
-    desc: 'Bola gravitasi transenden bercahaya prismatik yang menampung inti triliunan galaksi di dalam genggaman.'
+    imageUrl: 'https://images.unsplash.com/photo-1506703719100-a0f3a48c0f86?auto=format&fit=crop&w=800&q=80'
   },
-  trans_wings: {
-    key: 'trans_wings',
-    tier: 'TRANSCENDENT',
-    stars: '★★★★★★★',
-    name: 'Sayap Cahaya Seraphim Astral',
+  transcendent_wings: {
+    legacyKey: 'trans_wings',
     file: 'transcendent_wings.jpg',
-    imageUrl: 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=800&q=80',
-    value: '3.500.000 Stardust',
-    desc: 'Sayap cahaya murni pelindung surga kosmik yang melipat dimensi ruang untuk berpindah seketika.'
+    imageUrl: 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=800&q=80'
   },
-
-  // === TIER ANCIENT (6 Stars - Primordial Limited) ===
-  ring: {
-    key: 'ring',
-    tier: 'ANCIENT',
-    stars: '★★★★★★',
-    name: 'Cincin Keabadian Primordial',
-    file: 'ancient_ring.jpg',
-    value: '1.500.000 Stardust',
-    desc: 'Cincin pusaka kosmik berukir aksara astral dan gravitasi semesta.'
-  },
-  crown: {
-    key: 'crown',
-    tier: 'ANCIENT',
-    stars: '★★★★★★',
-    name: 'Mahkota Dewa Semesta',
-    file: 'ancient_crown.jpg',
-    value: '1.500.000 Stardust',
-    desc: 'Mahkota emas bertatahkan kristal nebula ungu dan rasi bintang purba.'
-  },
-  heart: {
-    key: 'heart',
-    tier: 'ANCIENT',
-    stars: '★★★★★★',
-    name: 'Jantung Supernova Gelap',
-    file: 'ancient_heart.jpg',
-    value: '1.500.000 Stardust',
-    desc: 'Inti galaksi singularitas dengan cincin kosmik yang menyerap materi.'
-  },
-  grimoire: {
-    key: 'grimoire',
-    tier: 'ANCIENT',
-    stars: '★★★★★★',
-    name: 'Kitab Takdir Akasik',
-    file: 'ancient_grimoire.jpg',
-    value: '1.500.000 Stardust',
-    desc: 'Naskah abadi melayang yang mencatat garis hidup seluruh jiwa semesta.'
-  },
-  spear: {
-    key: 'spear',
-    tier: 'ANCIENT',
-    stars: '★★★★★★',
-    name: 'Tombak Kehancuran Dimensi',
+  ancient_ring: { legacyKey: 'ring', file: 'ancient_ring.jpg' },
+  ancient_crown: { legacyKey: 'crown', file: 'ancient_crown.jpg' },
+  ancient_heart: { legacyKey: 'heart', file: 'ancient_heart.jpg' },
+  ancient_grimoire: { legacyKey: 'grimoire', file: 'ancient_grimoire.jpg' },
+  ancient_spear: {
+    legacyKey: 'spear',
     file: 'ancient_spear.jpg',
-    imageUrl: 'https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?auto=format&fit=crop&w=800&q=80',
-    value: '1.500.000 Stardust',
-    desc: 'Tombak primordial yang mampu menembus batas ruang dan merobek dimensi hampa mutlak.'
+    imageUrl: 'https://images.unsplash.com/photo-1579783900882-c0d3dad7b119?auto=format&fit=crop&w=800&q=80'
   },
-  hourglass: {
-    key: 'hourglass',
-    tier: 'ANCIENT',
-    stars: '★★★★★★',
-    name: 'Jam Pasir Waktu Kronos',
+  ancient_hourglass: {
+    legacyKey: 'hourglass',
     file: 'ancient_hourglass.jpg',
-    imageUrl: 'https://images.unsplash.com/photo-1508739773434-c26b3d09e071?auto=format&fit=crop&w=800&q=80',
-    value: '1.500.000 Stardust',
-    desc: 'Jam pasir purba berisi pasir nebula emas yang mengontrol perputaran roda masa lalu dan masa depan.'
+    imageUrl: 'https://images.unsplash.com/photo-1508739773434-c26b3d09e071?auto=format&fit=crop&w=800&q=80'
   },
-  chalice: {
-    key: 'chalice',
-    tier: 'ANCIENT',
-    stars: '★★★★★★',
-    name: 'Cawan Nebula Purba',
+  ancient_chalice: {
+    legacyKey: 'chalice',
     file: 'ancient_chalice.jpg',
-    imageUrl: 'https://images.unsplash.com/photo-1514362545857-3bc16c4c7d1b?auto=format&fit=crop&w=800&q=80',
-    value: '1.500.000 Stardust',
-    desc: 'Cawan suci yang memuat sari pati bintang awal alam semesta pembawa berkah kehidupan abadi.'
+    imageUrl: 'https://images.unsplash.com/photo-1514362545857-3bc16c4c7d1b?auto=format&fit=crop&w=800&q=80'
   },
-  eye: {
-    key: 'eye',
-    tier: 'ANCIENT',
-    stars: '★★★★★★',
-    name: 'Mata Kebenaran Kosmik',
+  ancient_eye: {
+    legacyKey: 'eye',
     file: 'ancient_eye.jpg',
-    imageUrl: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?auto=format&fit=crop&w=800&q=80',
-    value: '1.500.000 Stardust',
-    desc: 'Mata pusaka purba yang menyaksikan kelahiran jutaan galaksi dan takdir seluruh eksistensi.'
+    imageUrl: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?auto=format&fit=crop&w=800&q=80'
   }
 };
+
+const LIMITED_RELIC_REGISTRY = {};
+const LIMITED_ALIAS_TO_ID = {};
+for (const item of GACHA_ITEMS) {
+  if (item.tier === 'TRANSCENDENT' || item.tier === 'ANCIENT') {
+    const asset = LIMITED_RELIC_ASSETS[item.id] || {};
+    const entry = {
+      key: item.id,
+      id: item.id,
+      tier: item.tier,
+      stars: item.stars,
+      color: item.color,
+      name: item.name,
+      file: asset.file || null,
+      imageUrl: asset.imageUrl || null,
+      value: item.tier === 'TRANSCENDENT' ? '3.500.000 Stardust' : '1.500.000 Stardust',
+      desc: item.desc
+    };
+    LIMITED_RELIC_REGISTRY[item.id] = entry;
+    if (asset.legacyKey) {
+      LIMITED_ALIAS_TO_ID[asset.legacyKey] = item.id;
+    }
+  }
+}
 const ANCIENT_RELIC_ASSETS = LIMITED_RELIC_REGISTRY;
 
-async function executeGachaLimiteds(interaction, client, relicKey = 'trans_blade') {
+async function executeGachaLimiteds(interaction, client, relicKey = null, tierFilter = null, page = 1, options = {}) {
   const guildId = interaction.guildId;
   const gachaData = storage.read('gacha_data') || {};
   const guildUsers = gachaData[guildId] || {};
 
-  const info = LIMITED_RELIC_REGISTRY[relicKey] || LIMITED_RELIC_REGISTRY.trans_blade;
+  const resolvedKey = relicKey ? (LIMITED_ALIAS_TO_ID[relicKey] || relicKey) : null;
+  let selectedInfo = resolvedKey ? LIMITED_RELIC_REGISTRY[resolvedKey] : null;
 
-  let ownerId = null;
+  const activeTier = (tierFilter === 'TRANSCENDENT' || tierFilter === 'ANCIENT')
+    ? tierFilter
+    : (selectedInfo ? selectedInfo.tier : 'TRANSCENDENT');
+
+  const tierRelics = GACHA_ITEMS.filter(g => g.tier === activeTier);
+  const perPage = 15;
+  const totalPages = Math.max(1, Math.ceil(tierRelics.length / perPage));
+
+  let safePage = Number(page) || 1;
+  if (selectedInfo && selectedInfo.tier === activeTier && !options.explicitPage) {
+    const idxInTier = tierRelics.findIndex(r => r.id === selectedInfo.id);
+    if (idxInTier !== -1) {
+      safePage = Math.floor(idxInTier / perPage) + 1;
+    }
+  }
+  safePage = Math.max(1, Math.min(totalPages, safePage));
+
+  const startIdx = (safePage - 1) * perPage;
+  const pageRelics = tierRelics.slice(startIdx, startIdx + perPage);
+
+  if (!selectedInfo || selectedInfo.tier !== activeTier) {
+    const firstOnPage = pageRelics[0] || tierRelics[0];
+    selectedInfo = LIMITED_RELIC_REGISTRY[firstOnPage.id];
+  }
+
+  // Bangun peta kepemilikan seluruh Relik Limited di server
+  const ownershipMap = new Map();
   for (const [uId, uData] of Object.entries(guildUsers)) {
-    if ((uData.inventory || []).includes(info.name)) {
-      ownerId = uId;
-      break;
+    for (const rName of (uData.inventory || [])) {
+      if (!ownershipMap.has(rName)) {
+        ownershipMap.set(rName, uId);
+      }
     }
   }
 
+  const transItems = GACHA_ITEMS.filter(g => g.tier === 'TRANSCENDENT');
+  const ancientItems = GACHA_ITEMS.filter(g => g.tier === 'ANCIENT');
+  const transOwnedCount = transItems.filter(g => ownershipMap.has(g.name)).length;
+  const ancientOwnedCount = ancientItems.filter(g => ownershipMap.has(g.name)).length;
+
+  const ownerId = ownershipMap.get(selectedInfo.name) || null;
   const ownerText = ownerId
     ? `Dimiliki oleh: <@${ownerId}> (Tercatat di Server)`
     : '*Tersedia di Kotak Gacha (Belum Ada Pemilik)*';
 
-  const embedColor = info.tier === 'TRANSCENDENT' ? 0x00FFFF : 0x9B59B6;
-  const bossBonusText = info.tier === 'TRANSCENDENT'
+  const hexColor = `#${(selectedInfo.color || 0x00FFFF).toString(16).padStart(6, '0').toUpperCase()}`;
+  const bossBonusText = selectedInfo.tier === 'TRANSCENDENT'
     ? '+75% ATK Multiplier • +50 Max HP'
     : '+50% ATK Multiplier • +30 Max HP';
+  const rateText = selectedInfo.tier === 'TRANSCENDENT' ? '0.01% (Ultra Langka)' : '0.04% (Sangat Langka)';
+
+  const pageSummaryLines = pageRelics.map((r, i) => {
+    const rOwner = ownershipMap.get(r.name);
+    const marker = r.id === selectedInfo.id ? '▸ ' : '';
+    const statusBadge = rOwner ? `✅ <@${rOwner}>` : '🟢 *Tersedia*';
+    return `${marker}\`#${String(startIdx + i + 1).padStart(2, '0')}\` **${r.name}** — ${statusBadge}`;
+  }).join('\n');
 
   const embed = new EmbedBuilder()
-    .setColor(embedColor)
-    .setAuthor({ name: 'Relic Registry • Limited Relics' })
-    .setTitle(`${info.name} [${info.tier}]`)
+    .setColor(selectedInfo.color || (selectedInfo.tier === 'TRANSCENDENT' ? 0x00FFFF : 0x9B59B6))
+    .setAuthor({ name: `Relic Registry • Limited ${selectedInfo.tier} (${activeTier === 'TRANSCENDENT' ? transOwnedCount : ancientOwnedCount}/${tierRelics.length} Dimiliki)` })
+    .setTitle(`${selectedInfo.name} [${selectedInfo.tier}]`)
     .setDescription(
-      `*${info.desc}*\n\n` +
-      `**Nilai Relik:**\n${info.value}\n\n` +
-      `**Status Kepemilikan:**\n${ownerText}\n\n` +
-      `**Total Unit:**\n1 / 1 per Server (Eksklusif ${info.tier})\n\n` +
-      `**Bonus Raid Boss:**\n${bossBonusText}`
+      `*${selectedInfo.desc}*\n\n` +
+      `• **Warna Unik:** \`${hexColor}\` • **Drop Rate:** **${rateText}**\n` +
+      `• **Nilai Relik:** ${selectedInfo.value}\n` +
+      `• **Status Kepemilikan:** ${ownerText}\n` +
+      `• **Total Unit:** 1 / 1 per Server (Eksklusif ${selectedInfo.tier})\n` +
+      `• **Bonus Raid Boss:** ${bossBonusText}\n\n` +
+      `**Daftar ${activeTier} (Halaman ${safePage}/${totalPages}):**\n${pageSummaryLines}`
     )
-    .setFooter({ text: "Rolimon's Format • Limited Relic Registry" })
+    .setFooter({ text: `Limited Relic Registry • Total ${transItems.length} Transcendent & ${ancientItems.length} Ancient` })
     .setTimestamp();
 
-  const imgPath = path.join(process.cwd(), 'src/assets/relics', info.file);
   const files = [];
-  if (fs.existsSync(imgPath)) {
-    files.push(new AttachmentBuilder(imgPath, { name: info.file }));
-    embed.setImage(`attachment://${info.file}`);
-  } else if (info.imageUrl) {
-    embed.setImage(info.imageUrl);
+  if (selectedInfo.file) {
+    const imgPath = path.join(process.cwd(), 'src/assets/relics', selectedInfo.file);
+    if (fs.existsSync(imgPath)) {
+      files.push(new AttachmentBuilder(imgPath, { name: selectedInfo.file }));
+      embed.setImage(`attachment://${selectedInfo.file}`);
+    } else if (selectedInfo.imageUrl) {
+      embed.setImage(selectedInfo.imageUrl);
+    }
+  } else if (selectedInfo.imageUrl) {
+    embed.setImage(selectedInfo.imageUrl);
   }
 
-  // Row 1: TRANSCENDENT Tier (7 Stars)
-  const row1 = new ActionRowBuilder().addComponents(
+  const rowTabs = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
-      .setCustomId('gacha_btn_lim:trans_blade')
-      .setLabel('✦ Pedang Genesis')
-      .setStyle(info.key === 'trans_blade' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+      .setCustomId('gacha_btn_lim_tab:TRANSCENDENT:1')
+      .setLabel(`✦ TRANSCENDENT (${transOwnedCount}/${transItems.length})`)
+      .setStyle(activeTier === 'TRANSCENDENT' ? ButtonStyle.Primary : ButtonStyle.Secondary),
     new ButtonBuilder()
-      .setCustomId('gacha_btn_lim:trans_orb')
-      .setLabel('✦ Bola Singularitas')
-      .setStyle(info.key === 'trans_orb' ? ButtonStyle.Primary : ButtonStyle.Secondary),
-    new ButtonBuilder()
-      .setCustomId('gacha_btn_lim:trans_wings')
-      .setLabel('✦ Sayap Astral')
-      .setStyle(info.key === 'trans_wings' ? ButtonStyle.Primary : ButtonStyle.Secondary)
+      .setCustomId('gacha_btn_lim_tab:ANCIENT:1')
+      .setLabel(`◈ ANCIENT (${ancientOwnedCount}/${ancientItems.length})`)
+      .setStyle(activeTier === 'ANCIENT' ? ButtonStyle.Primary : ButtonStyle.Secondary)
   );
 
-  // Row 2: ANCIENT Tier Part 1 (6 Stars)
-  const row2 = new ActionRowBuilder().addComponents(
+  const rowPagination = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
-      .setCustomId('gacha_btn_lim:ring')
-      .setLabel('Cincin Primordial')
-      .setStyle(info.key === 'ring' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+      .setCustomId(`gacha_btn_lim_page:${activeTier}:${safePage - 1}`)
+      .setLabel('◀ Sebelumnya')
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(safePage <= 1),
     new ButtonBuilder()
-      .setCustomId('gacha_btn_lim:crown')
-      .setLabel('Mahkota Dewa')
-      .setStyle(info.key === 'crown' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+      .setCustomId('gacha_btn_lim_noop')
+      .setLabel(`Hal ${safePage} / ${totalPages}`)
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(true),
     new ButtonBuilder()
-      .setCustomId('gacha_btn_lim:heart')
-      .setLabel('Jantung Gelap')
-      .setStyle(info.key === 'heart' ? ButtonStyle.Primary : ButtonStyle.Secondary),
-    new ButtonBuilder()
-      .setCustomId('gacha_btn_lim:grimoire')
-      .setLabel('Kitab Akasik')
-      .setStyle(info.key === 'grimoire' ? ButtonStyle.Primary : ButtonStyle.Secondary)
+      .setCustomId(`gacha_btn_lim_page:${activeTier}:${safePage + 1}`)
+      .setLabel('Berikutnya ▶')
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(safePage >= totalPages)
   );
 
-  // Row 3: ANCIENT Tier Part 2 (6 Stars)
-  const row3 = new ActionRowBuilder().addComponents(
-    new ButtonBuilder()
-      .setCustomId('gacha_btn_lim:spear')
-      .setLabel('Tombak Dimensi')
-      .setStyle(info.key === 'spear' ? ButtonStyle.Primary : ButtonStyle.Secondary),
-    new ButtonBuilder()
-      .setCustomId('gacha_btn_lim:hourglass')
-      .setLabel('Jam Kronos')
-      .setStyle(info.key === 'hourglass' ? ButtonStyle.Primary : ButtonStyle.Secondary),
-    new ButtonBuilder()
-      .setCustomId('gacha_btn_lim:chalice')
-      .setLabel('Cawan Nebula')
-      .setStyle(info.key === 'chalice' ? ButtonStyle.Primary : ButtonStyle.Secondary),
-    new ButtonBuilder()
-      .setCustomId('gacha_btn_lim:eye')
-      .setLabel('Mata Kosmik')
-      .setStyle(info.key === 'eye' ? ButtonStyle.Primary : ButtonStyle.Secondary)
-  );
+  const selectMenu = new StringSelectMenuBuilder()
+    .setCustomId(`gacha_lim_select:${activeTier}:${safePage}`)
+    .setPlaceholder(`Pilih Relik ${activeTier} untuk melihat detail...`)
+    .addOptions(
+      pageRelics.map((r, i) => {
+        const isOwned = ownershipMap.has(r.name);
+        return {
+          label: `#${startIdx + i + 1}. ${r.name}`.slice(0, 100),
+          description: isOwned ? '✅ Sudah Dimiliki Member Server' : '🟢 Tersedia di Kotak Gacha (1/1)',
+          value: r.id,
+          default: r.id === selectedInfo.id
+        };
+      })
+    );
+  const rowSelect = new ActionRowBuilder().addComponents(selectMenu);
 
-  const components = [row1, row2, row3];
-
+  const payload = { embeds: [embed], components: [rowTabs, rowPagination, rowSelect], files };
+  if (options.isUpdate) {
+    payload.attachments = [];
+  }
+  if (options.isUpdate && !interaction.deferred && !interaction.replied) {
+    return interaction.update(payload);
+  }
   if (interaction.replied || interaction.deferred) {
-    return interaction.editReply({ embeds: [embed], components, files });
+    return interaction.editReply(payload);
   }
-  return interaction.reply({ embeds: [embed], components, files, flags: MessageFlags.Ephemeral });
+  return interaction.reply({ ...payload, flags: MessageFlags.Ephemeral });
 }
 
 async function executeGachaEquipPrompt(interaction) {
@@ -7280,7 +6321,7 @@ module.exports = {
     .addSubcommand(sub =>
       sub
         .setName('limiteds')
-        .setDescription('Lihat status kepemilikan 4 Relik ANCIENT Limited Server (Format Rolimon\'s)')
+        .setDescription('Lihat status kepemilikan seluruh Relik Limited Server (Transcendent & Ancient)')
     )
     // Subcommand: equiprelic
     .addSubcommand(sub =>
@@ -7443,7 +6484,8 @@ module.exports = {
             .setDescription('Tier yang ingin di-boost')
             .setRequired(true)
             .addChoices(
-              { name: 'ANCIENT (Kasta Tertinggi Semesta)', value: 'ANCIENT' },
+              { name: 'TRANSCENDENT (Kasta Transenden Tertinggi)', value: 'TRANSCENDENT' },
+              { name: 'ANCIENT (Relik Primordial Semesta)', value: 'ANCIENT' },
               { name: 'MYTHIC (Relik Bintang 5)', value: 'MYTHIC' },
               { name: 'LEGENDARY (Relik Bintang 5)', value: 'LEGENDARY' },
               { name: 'EPIC (Relik Bintang 4)', value: 'EPIC' }
@@ -8332,7 +7374,7 @@ module.exports = {
       });
 
       const embed = new EmbedBuilder()
-        .setColor(relicObj.tier === 'MYTHIC' ? 0xFF007F : relicObj.tier === 'LEGENDARY' ? 0xFEE75C : 0x57F287)
+        .setColor(relicObj.color || (relicObj.tier === 'MYTHIC' ? 0xFF007F : relicObj.tier === 'LEGENDARY' ? 0xFEE75C : 0x57F287))
         .setTitle('Relik Berhasil Diberikan / Dipulihkan')
         .setDescription(
           `Admin <@${interaction.user.id}> telah berhasil menambahkan relik ke inventaris <@${targetUser.id}>!\n\n` +
