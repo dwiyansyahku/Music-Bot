@@ -1169,17 +1169,22 @@ client.on('voiceStateUpdate', (oldState, newState) => {
   // ENFORCE JAIL VOICE RULES
   // =============================================
   if (newState.channelId) {
+    const guild = newState.guild || oldState.guild;
     const settings = storage.read('settings');
     const jailConfig = settings[guildId]?.jail;
 
     if (jailConfig && jailConfig.voiceChannelId) {
       const jailedData = storage.read('jail');
       const guildJails = jailedData[guildId] || {};
-      const isJailed = !!guildJails[newState.id];
+      const jailEntry = guildJails[newState.id];
+      const isJailed = !!jailEntry;
 
       if (isJailed) {
-        // Tahanan coba masuk VC lain -> seret balik ke VC penjara!
-        if (newState.channelId !== jailConfig.voiceChannelId) {
+        if (jailEntry.releaseTime && jailEntry.releaseTime <= Date.now()) {
+          const { releaseFromJail } = require('./utils/helpers');
+          releaseFromJail(guild, newState.id, client, true).catch(() => {});
+        } else if (newState.channelId !== jailConfig.voiceChannelId) {
+          // Tahanan coba masuk VC lain -> seret balik ke VC penjara!
           const member = newState.member;
           if (member) {
             member.voice.setChannel(jailConfig.voiceChannelId).catch(err => {

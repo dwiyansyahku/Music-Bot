@@ -189,8 +189,7 @@ async function replyNoAccessAdmin(interaction) {
  */
 async function updateJailVisibility(guild) {
   const storage = require('./storage');
-  const { PermissionFlagsBits } = require('discord.js');
-  
+
   const settings = storage.read('settings');
   const jailConfig = settings[guild.id]?.jail;
   if (!jailConfig) return;
@@ -199,58 +198,133 @@ async function updateJailVisibility(guild) {
   const guildJails = jailData[guild.id] || {};
   const hasPrisoners = Object.keys(guildJails).length > 0;
 
-  // Dapatkan channel text dan voice
-  const textChannel = jailConfig.channelId ? await guild.channels.fetch(jailConfig.channelId).catch(() => null) : null;
-  const voiceChannel = jailConfig.voiceChannelId ? await guild.channels.fetch(jailConfig.voiceChannelId).catch(() => null) : null;
+  // Dapatkan channel text, voice, dan jailRole (cache + fetch fallback)
+  const [textChannel, voiceChannel, jailRole] = await Promise.all([
+    jailConfig.channelId
+      ? (guild.channels.cache.get(jailConfig.channelId) || guild.channels.fetch(jailConfig.channelId).catch(() => null))
+      : null,
+    jailConfig.voiceChannelId
+      ? (guild.channels.cache.get(jailConfig.voiceChannelId) || guild.channels.fetch(jailConfig.voiceChannelId).catch(() => null))
+      : null,
+    jailConfig.roleId
+      ? (guild.roles.cache.get(jailConfig.roleId) || guild.roles.fetch(jailConfig.roleId).catch(() => null))
+      : null,
+  ]);
+
+  const tasks = [];
 
   if (textChannel) {
     if (hasPrisoners) {
       // Tampilkan channel text untuk @everyone (tapi tidak bisa kirim pesan, hanya lihat)
-      await textChannel.permissionOverwrites.edit(guild.roles.everyone, {
-        ViewChannel: true,
-        SendMessages: false
-      }).catch(err => console.error(`[Jail Overwrite] Gagal set text show:`, err.message));
-      
-      // Berikan izin View & Send untuk role penjara khusus
-      const jailRole = guild.roles.cache.get(jailConfig.roleId);
-      if (jailRole) {
-        await textChannel.permissionOverwrites.edit(jailRole, {
+      tasks.push(
+        textChannel.permissionOverwrites.edit(guild.roles.everyone, {
           ViewChannel: true,
-          SendMessages: true
-        }).catch(err => console.error(`[Jail Overwrite] Gagal set jailRole text perms:`, err.message));
+          SendMessages: false
+        }).catch(err => console.error(`[Jail Overwrite] Gagal set text show:`, err.message))
+      );
+
+      // Berikan izin View & Send untuk role penjara khusus
+      if (jailRole) {
+        tasks.push(
+          textChannel.permissionOverwrites.edit(jailRole, {
+            ViewChannel: true,
+            SendMessages: true
+          }).catch(err => console.error(`[Jail Overwrite] Gagal set jailRole text perms:`, err.message))
+        );
       }
     } else {
       // Sembunyikan channel text dari @everyone
-      await textChannel.permissionOverwrites.edit(guild.roles.everyone, {
-        ViewChannel: false
-      }).catch(err => console.error(`[Jail Overwrite] Gagal set text hide:`, err.message));
+      tasks.push(
+        textChannel.permissionOverwrites.edit(guild.roles.everyone, {
+          ViewChannel: false
+        }).catch(err => console.error(`[Jail Overwrite] Gagal set text hide:`, err.message))
+      );
     }
   }
 
   if (voiceChannel) {
     if (hasPrisoners) {
       // Tampilkan channel voice untuk @everyone (tapi tidak bisa connect)
-      await voiceChannel.permissionOverwrites.edit(guild.roles.everyone, {
-        ViewChannel: true,
-        Connect: false
-      }).catch(err => console.error(`[Jail Overwrite] Gagal set voice show:`, err.message));
-      
-      // Berikan izin View & Connect untuk role penjara khusus
-      const jailRole = guild.roles.cache.get(jailConfig.roleId);
-      if (jailRole) {
-        await voiceChannel.permissionOverwrites.edit(jailRole, {
+      tasks.push(
+        voiceChannel.permissionOverwrites.edit(guild.roles.everyone, {
           ViewChannel: true,
-          Connect: true,
-          Speak: true
-        }).catch(err => console.error(`[Jail Overwrite] Gagal set jailRole voice perms:`, err.message));
+          Connect: false
+        }).catch(err => console.error(`[Jail Overwrite] Gagal set voice show:`, err.message))
+      );
+
+      // Berikan izin View & Connect untuk role penjara khusus
+      if (jailRole) {
+        tasks.push(
+          voiceChannel.permissionOverwrites.edit(jailRole, {
+            ViewChannel: true,
+            Connect: true,
+            Speak: true
+          }).catch(err => console.error(`[Jail Overwrite] Gagal set jailRole voice perms:`, err.message))
+        );
       }
     } else {
       // Sembunyikan channel voice dari @everyone
-      await voiceChannel.permissionOverwrites.edit(guild.roles.everyone, {
-        ViewChannel: false
-      }).catch(err => console.error(`[Jail Overwrite] Gagal set voice hide:`, err.message));
+      tasks.push(
+        voiceChannel.permissionOverwrites.edit(guild.roles.everyone, {
+          ViewChannel: false
+        }).catch(err => console.error(`[Jail Overwrite] Gagal set voice hide:`, err.message))
+      );
     }
   }
+
+  await Promise.all(tasks);
+}
+
+/**
+ * Menjadwalkan pembebasan otomatis tahanan tepat pada releaseTime dan melacak timernya di client.
+ * @param {import('discord.js').Guild} guild
+ * @param {string} userId
+ * @param {number} releaseTime
+ * @param {import('discord.js').Client} client
+ */
+function scheduleJailRelease(guild, userId, releaseTime, client) {
+  if (!guild || !userId || !client) return null;
+  if (!client.jailTimers) client.jailTimers = new Map();
+
+  const timerKey = `${guild.id}_${userId}`;
+  if (client.jailTimers.has(timerKey)) {
+    clearTimeout(client.jailTimers.get(timerKey));
+    client.jailTimers.delete(timerKey);
+  }
+
+  const MAX_TIMEOUT_MS = 2147483647;
+  const delay = Math.max(0, (releaseTime || 0) - Date.now());
+  const safeDelay = Math.min(delay, MAX_TIMEOUT_MS);
+
+  const timer = setTimeout(async () => {
+    client.jailTimers.delete(timerKey);
+    try {
+      const storage = require('./storage');
+      const currentJailData = storage.read('jail') || {};
+      const entry = currentJailData[guild.id]?.[userId];
+      if (!entry) return; // Sudah dibebaskan via bail atau scheduler
+
+      // Jika delay di-clamp atau user di-jail ulang dengan releaseTime baru yang belum tiba
+      if (entry.releaseTime && entry.releaseTime - Date.now() > 1000) {
+        scheduleJailRelease(guild, userId, entry.releaseTime, client);
+        return;
+      }
+
+      console.log(`🔓 [Jail Auto-Release] Timer fired for ${userId} in guild ${guild.id}`);
+      const currentGuild = client.guilds?.cache?.get(guild.id)
+        || (client.guilds?.fetch ? await client.guilds.fetch(guild.id).catch(() => null) : null)
+        || guild;
+
+      if (currentGuild) {
+        await releaseFromJail(currentGuild, userId, client, true);
+      }
+    } catch (err) {
+      console.error('[Jail Auto-Release] Error:', err);
+    }
+  }, safeDelay);
+
+  client.jailTimers.set(timerKey, timer);
+  return timer;
 }
 
 /**
@@ -266,6 +340,15 @@ async function releaseFromJail(guild, userId, client, isAuto = true) {
   const storage = require('./storage');
   const { EmbedBuilder } = require('discord.js');
 
+  // Batalkan timer aktif jika ada agar tidak terjadi eksekusi ganda
+  if (client?.jailTimers) {
+    const timerKey = `${guild.id}_${userId}`;
+    if (client.jailTimers.has(timerKey)) {
+      clearTimeout(client.jailTimers.get(timerKey));
+      client.jailTimers.delete(timerKey);
+    }
+  }
+
   const currentJailData = storage.read('jail') || {};
   const data = currentJailData[guild.id]?.[userId];
   if (!data) return false; // Sudah dibebaskan atau tidak sedang dipenjara
@@ -280,43 +363,60 @@ async function releaseFromJail(guild, userId, client, isAuto = true) {
   const settings = storage.read('settings') || {};
   const jailConfig = settings[guild.id]?.jail;
 
-  // 3. Ambil data member dan kembalikan role & nickname
-  const member = await guild.members.fetch(userId).catch(() => null);
+  // 3. Ambil data member terbaru (force fetch agar cache role tidak stale)
+  let member = await guild.members.fetch({ user: userId, force: true })
+    .catch(() => guild.members.fetch(userId).catch(() => guild.members.cache.get(userId) || null));
+
   if (member) {
-    // 3a. Selalu lepas role penjara secara eksplisit
-    if (jailConfig?.roleId && member.roles.cache.has(jailConfig.roleId)) {
-      await member.roles.remove(jailConfig.roleId).catch(err => {
-        console.warn(`[Jail Release] Gagal melepas role penjara untuk ${userId}:`, err.message);
-      });
-    }
+    const jailRoleId = jailConfig?.roleId;
 
-    // 3b. Kembalikan role asli yang valid & bisa dikelola bot
-    if (Array.isArray(data.originalRoles) && data.originalRoles.length > 0) {
-      const validRoles = data.originalRoles.filter(rId => {
-        const r = guild.roles.cache.get(rId);
-        return r && !r.managed && r.id !== guild.id;
-      });
+    // 3a & 3b. Restore role secara atomik dalam satu kali roles.set agar tidak terkena stale-cache bug
+    // saat remove(jailRole) diikuti add(originalRoles)
+    const currentUneditableRoles = member.roles.cache
+      .filter(r => r.id !== guild.id && r.id !== jailRoleId && (r.managed || !r.editable))
+      .map(r => r.id);
 
-      if (validRoles.length > 0) {
-        await member.roles.add(validRoles).catch(async (err) => {
-          console.warn(`[Jail Release] Bulk role add gagal (${err.message}), mencoba restore satu per satu...`);
-          for (const rId of validRoles) {
-            await member.roles.add(rId).catch(() => {});
-          }
+    const restorableRoles = Array.isArray(data.originalRoles)
+      ? [...new Set(data.originalRoles)].filter(rId => {
+          if (!rId || rId === guild.id || rId === jailRoleId) return false;
+          const r = guild.roles.cache.get(rId);
+          return r && !r.managed && r.editable;
+        })
+      : [];
+
+    const targetRoles = [...new Set([...currentUneditableRoles, ...restorableRoles])];
+
+    try {
+      await member.roles.set(targetRoles, isAuto ? 'Masa tahanan jail selesai' : 'Dibebaskan dari penjara (Bail)');
+    } catch (err) {
+      console.warn(`[Jail Release] roles.set gagal untuk ${userId} (${err.message}), mencoba fallback remove + add...`);
+      if (jailRoleId && member.roles.cache.has(jailRoleId)) {
+        member = await member.roles.remove(jailRoleId).catch(remErr => {
+          console.warn(`[Jail Release] Gagal melepas role penjara untuk ${userId}:`, remErr.message);
+          return member;
         });
+      }
+      for (const rId of restorableRoles) {
+        if (!member.roles.cache.has(rId)) {
+          member = await member.roles.add(rId).catch(() => member);
+        }
       }
     }
 
-    // 3c. Kembalikan nickname
-    await member.setNickname(data.originalNick || null).catch(err => {
-      console.warn(`[Jail Release] Gagal restore nickname ${userId}:`, err.message);
-    });
+    // 3c. Kembalikan nickname ke semula jika berubah
+    const targetNick = data.originalNick ?? null;
+    if (member.nickname !== targetNick) {
+      await member.setNickname(targetNick).catch(err => {
+        console.warn(`[Jail Release] Gagal restore nickname ${userId}:`, err.message);
+      });
+    }
 
-    // 3d. Kembalikan ke voice channel asal jika sedang di voice channel penjara
+    // 3d. Kembalikan ke voice channel asal jika sedang berada di voice channel penjara
     if (jailConfig?.voiceChannelId && member.voice?.channelId === jailConfig.voiceChannelId) {
       let movedBack = false;
-      if (data.originalVoiceChannelId) {
-        const origChannel = guild.channels.cache.get(data.originalVoiceChannelId);
+      if (data.originalVoiceChannelId && data.originalVoiceChannelId !== jailConfig.voiceChannelId) {
+        const origChannel = guild.channels.cache.get(data.originalVoiceChannelId)
+          || await guild.channels.fetch(data.originalVoiceChannelId).catch(() => null);
         if (origChannel) {
           await member.voice.setChannel(origChannel)
             .then(() => { movedBack = true; })
@@ -331,12 +431,13 @@ async function releaseFromJail(guild, userId, client, isAuto = true) {
 
   // 4. Kirim embed pembebasan ke channel penjara jika tersedia
   if (jailConfig?.channelId) {
-    const jailChannel = guild.channels.cache.get(jailConfig.channelId) || await guild.channels.fetch(jailConfig.channelId).catch(() => null);
+    const jailChannel = guild.channels.cache.get(jailConfig.channelId)
+      || await guild.channels.fetch(jailConfig.channelId).catch(() => null);
     if (jailChannel) {
       const freeEmbed = new EmbedBuilder()
         .setColor(0x57F287)
         .setTitle(isAuto ? '🔓 NARAPIDANA DIBEBASKAN!' : '🔓 BAIL DIKABULKAN!')
-        .setDescription(isAuto 
+        .setDescription(isAuto
           ? `<@${userId}> telah menyelesaikan masa tahanannya dan resmi bebas! Semoga kapok ya~ 😄`
           : `<@${userId}> berhasil dibebaskan dari penjara! 🍀`)
         .setFooter({ text: '🏛️ Pengadilan Server' })
@@ -385,6 +486,7 @@ module.exports = {
   replyNoAccessMod,
   replyNoAccessAdmin,
   updateJailVisibility,
+  scheduleJailRelease,
   releaseFromJail,
   cleanMusicQuery
 };

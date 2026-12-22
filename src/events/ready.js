@@ -300,7 +300,7 @@ module.exports = {
         try {
           const { checkAndDespawnBoss } = require('../utils/dungeonBoss');
           if (checkAndDespawnBoss) await checkAndDespawnBoss(client);
-        } catch (_) {}
+        } catch (_) { }
       }
 
       // ====== 3. ANNOUNCEMENT SCHEDULER ======
@@ -487,8 +487,8 @@ module.exports = {
         const { updateLiveLeaderboardChannel } = require('../utils/dungeonBoss');
         const { updateHubPanelIfExists } = require('../commands/gacha');
         for (const guild of client.guilds.cache.values()) {
-          updateLiveLeaderboardChannel(guild, client).catch(() => {});
-          updateHubPanelIfExists(guild, client).catch(() => {});
+          updateLiveLeaderboardChannel(guild, client).catch(() => { });
+          updateHubPanelIfExists(guild, client).catch(() => { });
         }
       } catch (liveSyncErr) {
         console.error('[Live Panels Auto-Sync Error]:', liveSyncErr.message);
@@ -544,14 +544,14 @@ module.exports = {
         const { autoSyncAllGachaPanels } = require('../commands/gacha');
         for (const guild of client.guilds.cache.values()) {
           if (autoSyncAllGachaPanels) {
-            await autoSyncAllGachaPanels(guild, client).catch(() => {});
+            await autoSyncAllGachaPanels(guild, client).catch(() => { });
           }
 
           // Realtime auto-sync panel peta member jika terpasang
           try {
             const { updateMemberMapPanel } = require('../utils/memberMapHelper');
-            if (updateMemberMapPanel) await updateMemberMapPanel(guild, client).catch(() => {});
-          } catch (_) {}
+            if (updateMemberMapPanel) await updateMemberMapPanel(guild, client).catch(() => { });
+          } catch (_) { }
         }
         console.log('✅ [PanelSync] Seluruh panel Discord (Gacha Hub, Leaderboard, Arena Duel, Member Map) berhasil disinkronisasi & diperbarui otomatis.');
       } catch (panelSyncErr) {
@@ -596,19 +596,20 @@ module.exports = {
     }, 60 * 1000); // Live sync every 60 seconds (1 minute)
 
     // =============================================
-    // STARTUP JAIL RELEASE RE-SCHEDULER
+    // STARTUP JAIL RELEASE RE-SCHEDULER & FAST SWEEP
     // =============================================
     try {
       const jailData = storage.read('jail');
-      const { releaseFromJail, updateJailVisibility } = require('../utils/helpers');
+      const { releaseFromJail, updateJailVisibility, scheduleJailRelease } = require('../utils/helpers');
       let jailCount = 0;
 
       for (const [guildId, guildJails] of Object.entries(jailData)) {
+        if (!guildJails || typeof guildJails !== 'object') continue;
         const guild = client.guilds.cache.get(guildId);
         if (!guild) continue;
 
         for (const [userId, data] of Object.entries(guildJails)) {
-          const timeLeft = data.releaseTime - Date.now();
+          const timeLeft = (data.releaseTime || 0) - Date.now();
           jailCount++;
 
           if (timeLeft <= 0) {
@@ -616,13 +617,9 @@ module.exports = {
             console.log(`🔓 [Jail Startup] Melepas ${userId} karena masa tahanan sudah habis saat offline.`);
             await releaseFromJail(guild, userId, client, true);
           } else {
-            // Masih ada sisa waktu -> jadwalkan pelepasan
-            console.log(`🔒 [Jail Startup] Menjadwalkan pelepasan ${userId} dalam ${Math.round(timeLeft / 1000 / 60)} menit.`);
-            setTimeout(() => {
-              releaseFromJail(guild, userId, client, true).catch(err => {
-                console.error(`[Jail Startup Timeout Error] Gagal melepas ${userId}:`, err.message);
-              });
-            }, timeLeft);
+            // Masih ada sisa waktu -> jadwalkan pelepasan via timer tracker terpusat
+            console.log(`🔒 [Jail Startup] Menjadwalkan pelepasan ${userId} dalam ${Math.max(1, Math.round(timeLeft / 1000))} detik.`);
+            scheduleJailRelease(guild, userId, data.releaseTime, client);
           }
         }
 
@@ -635,6 +632,30 @@ module.exports = {
     } catch (jailErr) {
       console.error('⚠️ [Jail Startup] Gagal memproses data jail pada boot:', jailErr.message);
     }
+
+    // Backup sweep ringan setiap 10 detik (membaca memory cache 0ms) agar tahanan tidak pernah telat bebas
+    setInterval(async () => {
+      try {
+        const currentJailData = storage.read('jail') || {};
+        const { releaseFromJail } = require('../utils/helpers');
+        const nowMs = Date.now();
+        for (const [gId, gJails] of Object.entries(currentJailData)) {
+          if (!gJails || typeof gJails !== 'object') continue;
+          const guild = client.guilds.cache.get(gId);
+          if (!guild) continue;
+          for (const [uId, entry] of Object.entries(gJails)) {
+            if (entry && entry.releaseTime && entry.releaseTime <= nowMs) {
+              console.log(`🔓 [Jail Sweep] Masa tahanan ${uId} habis di ${guild.name}. Membebaskan...`);
+              await releaseFromJail(guild, uId, client, true).catch(err => {
+                console.error(`[Jail Sweep Error] Gagal membebaskan ${uId}:`, err.message);
+              });
+            }
+          }
+        }
+      } catch (sweepErr) {
+        console.error('[Jail Sweep Error]:', sweepErr.message);
+      }
+    }, 10 * 1000);
 
     // =============================================
     // AUTO-UPDATE CARD HUB PANELS ON STARTUP (#create-card)

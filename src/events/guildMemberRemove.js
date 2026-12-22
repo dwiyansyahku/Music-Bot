@@ -84,7 +84,7 @@ module.exports = {
       try {
         const { updateMemberMapPanel } = require('../utils/memberMapHelper');
         await updateMemberMapPanel(guild, client);
-      } catch (_) {}
+      } catch (_) { }
 
       console.log(`👋 [Member Card] Data kartu profil ${member.user?.tag || userId} dibersihkan dari server ${guild.name}.`);
     } catch (err) {

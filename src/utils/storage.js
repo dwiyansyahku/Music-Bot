@@ -164,18 +164,22 @@ process.on('beforeExit', async () => {
   await flushCloudSync();
 });
 
+const CLOUD_SYNC_INTERVAL_MS = 15000;
+
 /**
- * Kirim update data ke Supabase di background (debounced).
+ * Kirim update data ke Supabase di background (batched per 15 detik).
  */
 function queueCloudSync(name, data) {
   if (!SUPABASE_URL || !SUPABASE_KEY) return;
   cloudSyncQueue.set(name, data);
   cloudRetryCount = 0;
 
-  if (syncTimer) clearTimeout(syncTimer);
-  syncTimer = setTimeout(async () => {
-    await flushCloudSync();
-  }, 1000);
+  if (!syncTimer) {
+    syncTimer = setTimeout(async () => {
+      syncTimer = null;
+      await flushCloudSync();
+    }, CLOUD_SYNC_INTERVAL_MS);
+  }
 }
 
 /** Baca seluruh isi file JSON (dengan in-memory caching & auto-seed) */
