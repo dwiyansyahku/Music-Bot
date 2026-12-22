@@ -1702,10 +1702,10 @@ client.on('shardReady', async (shardId) => {
   setTimeout(() => checkAndRestoreAll247().catch(() => { }), 3000);
 });
 
-// Watchdog timer: Cek dan pulihkan koneksi voice 24/7 setiap 30 detik
+// Watchdog timer: Cek dan pulihkan koneksi voice 24/7 setiap 3 menit
 setInterval(() => {
   checkAndRestoreAll247().catch(() => { });
-}, 30000);
+}, 3 * 60 * 1000);
 
 // Debug logging disabled for performance
 

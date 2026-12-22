@@ -574,36 +574,20 @@ module.exports = {
     }, 5 * 60 * 1000); // Flush every 5 minutes (also flushed on shutdown)
 
     // =============================================
-    // AUTO-SYNC PUBLISHED CARDS FOR ACTIVE VOICE USERS (EVERY 10 MINUTES)
+    // AUTO-SYNC MEMBER MAP PANEL (EVERY 10 MINUTES)
+    // Kartu profile (@napi-rs/canvas) tidak lagi di-render ulang otomatis tiap beberapa menit;
+    // kartu tetap otomatis update saat user keluar voice / klik tombol edit.
     // =============================================
     setInterval(async () => {
       try {
-        // Sync published cards for active voice users only (throttled to reduce Canvas CPU usage)
-        const cardsData = storage.read('cards');
-        const { publishCardToChannel } = require('../utils/cardHandler');
+        const { updateMemberMapPanel } = require('../utils/memberMapHelper');
         for (const guild of client.guilds.cache.values()) {
-          const guildCards = cardsData[guild.id] || {};
-
-          for (const [userId, userCard] of Object.entries(guildCards)) {
-            // Hanya perbarui jika kartu sudah ada dan user sedang aktif di Voice Channel
-            if (userCard.publishedMessageId && isUserInVoice(guild.id, userId)) {
-              const member = guild.members.cache.get(userId) || await guild.members.fetch(userId).catch(() => null);
-              if (member) {
-                await publishCardToChannel(guild, member, client, true).catch(() => { });
-              }
-            }
-          }
-
-          // Auto-sync panel peta member jika terpasang
-          try {
-            const { updateMemberMapPanel } = require('../utils/memberMapHelper');
-            await updateMemberMapPanel(guild, client);
-          } catch (_) { }
+          await updateMemberMapPanel(guild, client).catch(() => { });
         }
       } catch (err) {
-        console.warn('[CardSync] Auto-sync published cards failed:', err.message);
+        console.warn('[MemberMap] Auto-sync failed:', err.message);
       }
-    }, 10 * 60 * 1000); // Live sync every 10 minutes
+    }, 10 * 60 * 1000);
 
     // =============================================
     // STARTUP JAIL RELEASE RE-SCHEDULER & FAST SWEEP
@@ -643,7 +627,7 @@ module.exports = {
       console.error('⚠️ [Jail Startup] Gagal memproses data jail pada boot:', jailErr.message);
     }
 
-    // Backup sweep ringan setiap 10 detik (membaca memory cache 0ms) agar tahanan tidak pernah telat bebas
+    // Backup sweep ringan setiap 60 detik (membaca memory cache 0ms) agar tahanan tidak pernah telat bebas
     setInterval(async () => {
       try {
         const currentJailData = storage.read('jail') || {};
@@ -665,7 +649,7 @@ module.exports = {
       } catch (sweepErr) {
         console.error('[Jail Sweep Error]:', sweepErr.message);
       }
-    }, 10 * 1000);
+    }, 60 * 1000);
 
     // =============================================
     // AUTO-UPDATE CARD HUB PANELS ON STARTUP (#create-card)

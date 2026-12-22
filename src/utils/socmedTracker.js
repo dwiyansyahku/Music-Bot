@@ -458,11 +458,14 @@ async function checkAllGuilds(client) {
     if (!config || !config.enabled) continue;
     if (!config.channelId && !config.tiktokChannelId && !config.instagramChannelId) continue;
 
-    // Cek TikTok (Live & Video Upload)
+    // Cek TikTok (Live selalu aktif; polling video via yt-dlp hanya jika ENABLE_TIKTOK_VIDEO_POLL=true untuk hemat CPU)
     if (Array.isArray(config.tiktok)) {
+      const enableVideoPoll = process.env.ENABLE_TIKTOK_VIDEO_POLL === 'true';
       for (const account of config.tiktok) {
         await pollTikTokLive(client, guildId, account, config);
-        await pollTikTokVideo(client, guildId, account, config);
+        if (enableVideoPoll) {
+          await pollTikTokVideo(client, guildId, account, config);
+        }
       }
     }
 
