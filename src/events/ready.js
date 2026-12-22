@@ -130,7 +130,7 @@ module.exports = {
         type: activities[i % activities.length].type,
       });
       i++;
-    }, 15000);
+    }, 60000);
 
     // =============================================
     // INITIAL VOICE IMMUNITY RECOVERY SWEEP
@@ -482,16 +482,18 @@ module.exports = {
         console.error('[Gacha Role/Duel/Season Expiry Error]:', gachaExpErr.message);
       }
 
-      // ====== 8. REALTIME LIVE PANELS AUTO-SYNC (LEADERBOARD & GACHA LOUNGE HUB) ======
-      try {
-        const { updateLiveLeaderboardChannel } = require('../utils/dungeonBoss');
-        const { updateHubPanelIfExists } = require('../commands/gacha');
-        for (const guild of client.guilds.cache.values()) {
-          updateLiveLeaderboardChannel(guild, client).catch(() => { });
-          updateHubPanelIfExists(guild, client).catch(() => { });
+      // ====== 8. REALTIME LIVE PANELS AUTO-SYNC (LEADERBOARD & GACHA LOUNGE HUB) — setiap 5 menit ======
+      if (currentMinute % 5 === 0) {
+        try {
+          const { updateLiveLeaderboardChannel } = require('../utils/dungeonBoss');
+          const { updateHubPanelIfExists } = require('../commands/gacha');
+          for (const guild of client.guilds.cache.values()) {
+            updateLiveLeaderboardChannel(guild, client).catch(() => { });
+            updateHubPanelIfExists(guild, client).catch(() => { });
+          }
+        } catch (liveSyncErr) {
+          console.error('[Live Panels Auto-Sync Error]:', liveSyncErr.message);
         }
-      } catch (liveSyncErr) {
-        console.error('[Live Panels Auto-Sync Error]:', liveSyncErr.message);
       }
 
       // ====== 9. JAIL SENTENCE EXPIRY SCHEDULER ======
@@ -560,15 +562,23 @@ module.exports = {
     }, 4000);
 
     // =============================================
-    // AUTO-SYNC PUBLISHED CARDS FOR ACTIVE VOICE USERS (EVERY 60s)
+    // FLUSH ACTIVE VOICE SESSIONS (EVERY 5 MINUTES)
     // =============================================
     const { isUserInVoice, flushAllActiveSessions } = require('../utils/voiceTracker');
+    setInterval(() => {
+      try {
+        flushAllActiveSessions();
+      } catch (err) {
+        console.warn('[VoiceTracker] Periodic flush failed:', err.message);
+      }
+    }, 5 * 60 * 1000); // Flush every 5 minutes (also flushed on shutdown)
+
+    // =============================================
+    // AUTO-SYNC PUBLISHED CARDS FOR ACTIVE VOICE USERS (EVERY 10 MINUTES)
+    // =============================================
     setInterval(async () => {
       try {
-        // 1. Flush active voice sessions to disk continuously
-        flushAllActiveSessions();
-
-        // 2. Sync published cards for active voice users only
+        // Sync published cards for active voice users only (throttled to reduce Canvas CPU usage)
         const cardsData = storage.read('cards');
         const { publishCardToChannel } = require('../utils/cardHandler');
         for (const guild of client.guilds.cache.values()) {
@@ -584,7 +594,7 @@ module.exports = {
             }
           }
 
-          // Realtime auto-sync panel peta member jika terpasang
+          // Auto-sync panel peta member jika terpasang
           try {
             const { updateMemberMapPanel } = require('../utils/memberMapHelper');
             await updateMemberMapPanel(guild, client);
@@ -593,7 +603,7 @@ module.exports = {
       } catch (err) {
         console.warn('[CardSync] Auto-sync published cards failed:', err.message);
       }
-    }, 60 * 1000); // Live sync every 60 seconds (1 minute)
+    }, 10 * 60 * 1000); // Live sync every 10 minutes
 
     // =============================================
     // STARTUP JAIL RELEASE RE-SCHEDULER & FAST SWEEP

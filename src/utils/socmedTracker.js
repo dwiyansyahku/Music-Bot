@@ -476,7 +476,7 @@ async function checkAllGuilds(client) {
 }
 
 /**
- * Inisialisasi scheduler otomatis background (berjalan setiap 3 menit)
+ * Inisialisasi scheduler otomatis background (berjalan setiap 15 menit)
  */
 function initSocmedScheduler(client) {
   console.log('📡 [Socmed Tracker] Memulai pemantau otomatis sosial media (TikTok & Instagram)...');
@@ -486,10 +486,10 @@ function initSocmedScheduler(client) {
     checkAllGuilds(client).catch(err => console.error('[Socmed Tracker] Cek awal error:', err.message));
   }, 30000);
 
-  // Interval rutin tiap 3 menit (180.000 ms)
+  // Interval rutin tiap 15 menit (900.000 ms) untuk menghemat CPU yt-dlp
   setInterval(() => {
     checkAllGuilds(client).catch(err => console.error('[Socmed Tracker] Interval error:', err.message));
-  }, 3 * 60 * 1000);
+  }, 15 * 60 * 1000);
 }
 
 module.exports = {
