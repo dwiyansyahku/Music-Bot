@@ -8,21 +8,18 @@
  * - RARE:         68 (18 existing + 50 new)
  * - COMMON:       72 (22 existing + 50 new)
  *
- * Setiap relik memiliki warna HEX unik yang berbeda satu sama lain.
+ * Setiap kategori (tier) memiliki satu warna khas yang berbeda antar kategori.
  */
 
-function hslToInt(h, s, l) {
-  const normH = ((h % 360) + 360) % 360;
-  const normS = Math.max(15, Math.min(100, s)) / 100;
-  const normL = Math.max(25, Math.min(82, l)) / 100;
-  const k = n => (n + normH / 30) % 12;
-  const a = normS * Math.min(normL, 1 - normL);
-  const f = n => normL - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
-  const r = Math.round(255 * f(0));
-  const g = Math.round(255 * f(8));
-  const b = Math.round(255 * f(4));
-  return (r << 16) + (g << 8) + b;
-}
+const TIER_COLORS = {
+  TRANSCENDENT: 0x00FFFF, // Cyan Kosmik
+  ANCIENT:      0xE74C3C, // Merah Crimson Purba
+  MYTHIC:       0xFF007F, // Magenta Kosmik
+  LEGENDARY:    0xFEE75C, // Emas Radiant
+  EPIC:         0x9B59B6, // Ungu Mistik
+  RARE:         0x3498DB, // Biru Safir
+  COMMON:       0x95A5A6  // Abu-Abu Perak
+};
 
 const EXISTING_RELICS = [
   // === TRANSCENDENT (3 Existing) ===
@@ -1382,53 +1379,12 @@ const RAW_GACHA_ITEMS = [
   ...NEW_COMMON
 ];
 
-/**
- * Berikan warna HEX yang dijamin 100% unik dan berbeda untuk setiap relik.
- * Menggunakan distribusi Golden Angle (137.508 deg) + penyesuaian S/L per tier + anti-collision Set.
- */
-function assignUniqueColors(items) {
-  const usedColors = new Set();
-
-  const tierStyle = {
-    TRANSCENDENT: { sMin: 82, sSpan: 18, lMin: 60, lSpan: 16, hueOffset: 180 },
-    ANCIENT:      { sMin: 75, sSpan: 22, lMin: 48, lSpan: 18, hueOffset: 270 },
-    MYTHIC:       { sMin: 78, sSpan: 20, lMin: 48, lSpan: 18, hueOffset: 325 },
-    LEGENDARY:    { sMin: 76, sSpan: 22, lMin: 46, lSpan: 18, hueOffset: 42 },
-    EPIC:         { sMin: 62, sSpan: 26, lMin: 45, lSpan: 18, hueOffset: 255 },
-    RARE:         { sMin: 55, sSpan: 28, lMin: 44, lSpan: 20, hueOffset: 195 },
-    COMMON:       { sMin: 24, sSpan: 34, lMin: 46, lSpan: 22, hueOffset: 15 }
-  };
-
-  return items.map((item, idx) => {
-    const st = tierStyle[item.tier] || tierStyle.COMMON;
-    let hue = (st.hueOffset + idx * 137.50776405) % 360;
-    const sat = st.sMin + ((idx * 17) % (st.sSpan + 1));
-    const light = st.lMin + ((idx * 13) % (st.lSpan + 1));
-
-    let color = hslToInt(hue, sat, light);
-    let safety = 0;
-    while ((usedColors.has(color) || color === 0) && safety < 2000) {
-      hue = (hue + 2.37) % 360;
-      const altL = st.lMin + ((idx + safety) % (st.lSpan + 8));
-      color = hslToInt(hue, sat, altL);
-      safety++;
-    }
-    if (usedColors.has(color) || color === 0) {
-      // Ultimate guaranteed fallback stepping integer
-      color = 0x101010 + idx * 4321;
-      while (usedColors.has(color)) color += 1;
-    }
-
-    usedColors.add(color);
-    return {
-      ...item,
-      color
-    };
-  });
-}
-
-const GACHA_ITEMS = assignUniqueColors(RAW_GACHA_ITEMS);
+const GACHA_ITEMS = RAW_GACHA_ITEMS.map(item => ({
+  ...item,
+  color: TIER_COLORS[item.tier] ?? TIER_COLORS.COMMON
+}));
 
 module.exports = {
-  GACHA_ITEMS
+  GACHA_ITEMS,
+  TIER_COLORS
 };

@@ -44,9 +44,9 @@ const RESULT_FEED_MAX_ENTRIES = 8;
 
 /**
  * Master Loot Table (368 Collectible Artifacts across 7 Tiers)
- * Diimpor dari utils/relicCatalog.js (setiap relik memiliki warna HEX unik).
+ * Diimpor dari utils/relicCatalog.js (satu warna khas per kategori/tier).
  */
-const { GACHA_ITEMS } = require('../utils/relicCatalog');
+const { GACHA_ITEMS, TIER_COLORS } = require('../utils/relicCatalog');
 
 /**
  * Konfigurasi Tahta Role (Skema C: Hanya Mythic & Legendary)
@@ -3292,12 +3292,7 @@ async function broadcastJackpot(guild, member, item, client, options = {}) {
       await client.channels.fetch(targetChannelId).catch(() => null);
     if (!channel || !channel.isTextBased()) return;
 
-    const embedColor = item.color || (
-      item.tier === 'TRANSCENDENT' ? 0x00FFFF
-        : item.tier === 'ANCIENT' ? 0x9B59B6
-        : item.tier === 'MYTHIC' ? 0xFF007F
-        : 0xFEE75C
-    );
+    const embedColor = item.color || TIER_COLORS[item.tier] || TIER_COLORS.LEGENDARY;
 
     const user = member?.user || member;
     const avatar = user?.displayAvatarURL ? user.displayAvatarURL({ dynamic: true }) : null;
@@ -4433,16 +4428,7 @@ async function executeGachaInventory(interaction, targetUser, client = null) {
     }
   }
 
-  const themeColors = {
-    TRANSCENDENT: 0x00FFFF, // Cyan Kosmik / Prismatik
-    ANCIENT: 0x9B59B6,   // Royal Purple
-    MYTHIC: 0xE74C3C,    // Sovereign Crimson
-    LEGENDARY: 0xF1C40F, // Radiant Gold
-    EPIC: 0x3498DB,      // Cosmic Blue
-    RARE: 0x2ECC71,      // Emerald Green
-    COMMON: 0x5865F2     // Classic Discord Blurple
-  };
-  const embedColor = themeColors[highestTier] || 0x5865F2;
+  const embedColor = TIER_COLORS[highestTier] || TIER_COLORS.COMMON;
 
   // 2. Hitung Distribusi Tier Relik
   const tiersList = ['TRANSCENDENT', 'ANCIENT', 'MYTHIC', 'LEGENDARY', 'EPIC', 'RARE', 'COMMON'];
@@ -5242,7 +5228,7 @@ async function executeGachaRates(interaction) {
       `• **EPIC (18.0%):** Relik Koleksi & Lencana • Daur ulang: +75 Dust\n` +
       `• **RARE (35.0%):** Relik Koleksi • Daur ulang: +25 Dust\n` +
       `• **COMMON (40.45%):** Benda santai • Daur ulang: +10 Dust\n\n` +
-      `💡 *Relik Limited (Transcendent & Ancient) memiliki drop rate ultra-langka untuk menjaga persaingan kompetitif, serta setiap relik memiliki warna unik berbeda-beda.*\n\n` +
+      `💡 *Relik Limited (Transcendent & Ancient) memiliki drop rate ultra-langka untuk menjaga persaingan kompetitif, serta setiap kategori memiliki warna khas tersendiri.*\n\n` +
       `**Sistem Reset Season Bulanan (Setiap Tanggal 1):**\n` +
       `• Setiap tanggal 1, seluruh relik & gelar direset dan dikonversi menjadi **Stardust** serta **Tiket Gacha Modal Musim Baru**.\n` +
       `• Member dengan koleksi **Relik & Gelar terbanyak** dinobatkan menyandang **Role Juara Season** eksklusif yang berpindah setiap musim!\n\n` +
@@ -5461,15 +5447,6 @@ async function executeGachaAlbum(interaction, selectedTier = 'TRANSCENDENT', pag
     RARE: '◆ RARE (35.0%)',
     COMMON: '• COMMON (40.45%)'
   };
-  const tierColors = {
-    TRANSCENDENT: 0x00FFFF,
-    ANCIENT: 0x9B59B6,
-    MYTHIC: 0xFF007F,
-    LEGENDARY: 0xFEE75C,
-    EPIC: 0x8E44AD,
-    RARE: 0x3498DB,
-    COMMON: 0x95A5A6
-  };
 
   const activeTier = tiers.includes(selectedTier) ? selectedTier : 'TRANSCENDENT';
   const tierItems = GACHA_ITEMS.filter(i => i.tier === activeTier);
@@ -5491,15 +5468,14 @@ async function executeGachaAlbum(interaction, selectedTier = 'TRANSCENDENT', pag
   const itemListText = pageItems.map((item, idx) => {
     const has = userData.inventory.includes(item.name);
     const icon = has ? '[✓]' : '[ ]';
-    const hexColor = `#${item.color.toString(16).padStart(6, '0').toUpperCase()}`;
-    return `\`#${String(startIdx + idx + 1).padStart(2, '0')}\` ${icon} **${item.name}** \`(${hexColor})\``;
+    return `\`#${String(startIdx + idx + 1).padStart(2, '0')}\` ${icon} **${item.name}**`;
   }).join('\n') || '_Tidak ada item_';
 
   const embed = new EmbedBuilder()
-    .setColor(tierColors[activeTier] || 0x2B2D31)
+    .setColor(TIER_COLORS[activeTier] || 0x2B2D31)
     .setTitle(`Album Koleksi Relik Server — ${tierHeaders[activeTier]}`)
     .setDescription(
-      `Daftar relik di server **${interaction.guild.name}** (Setiap relik memiliki warna HEX unik).\n\n` +
+      `Daftar relik di server **${interaction.guild.name}** (Setiap kategori memiliki warna khas tersendiri).\n\n` +
       `**Total Koleksi Kamu:** **${userData.inventory.length}/${GACHA_ITEMS.length} Item** (${Math.round((userData.inventory.length / GACHA_ITEMS.length) * 100)}%)\n` +
       `**Koleksi Tier ${activeTier}:** **${ownedInTier}/${tierItems.length} Item**\n\n` +
       `${tierSummaryLines.slice(0, 4).join(' • ')}\n${tierSummaryLines.slice(4).join(' • ')}\n\n` +
@@ -5677,7 +5653,7 @@ async function executeGachaLimiteds(interaction, client, relicKey = null, tierFi
     ? `Dimiliki oleh: <@${ownerId}> (Tercatat di Server)`
     : '*Tersedia di Kotak Gacha (Belum Ada Pemilik)*';
 
-  const hexColor = `#${(selectedInfo.color || 0x00FFFF).toString(16).padStart(6, '0').toUpperCase()}`;
+  const hexColor = `#${(TIER_COLORS[selectedInfo.tier] || 0x00FFFF).toString(16).padStart(6, '0').toUpperCase()}`;
   const bossBonusText = selectedInfo.tier === 'TRANSCENDENT'
     ? '+75% ATK Multiplier • +50 Max HP'
     : '+50% ATK Multiplier • +30 Max HP';
@@ -5691,12 +5667,12 @@ async function executeGachaLimiteds(interaction, client, relicKey = null, tierFi
   }).join('\n');
 
   const embed = new EmbedBuilder()
-    .setColor(selectedInfo.color || (selectedInfo.tier === 'TRANSCENDENT' ? 0x00FFFF : 0x9B59B6))
+    .setColor(TIER_COLORS[selectedInfo.tier] || 0x00FFFF)
     .setAuthor({ name: `Relic Registry • Limited ${selectedInfo.tier} (${activeTier === 'TRANSCENDENT' ? transOwnedCount : ancientOwnedCount}/${tierRelics.length} Dimiliki)` })
     .setTitle(`${selectedInfo.name} [${selectedInfo.tier}]`)
     .setDescription(
       `*${selectedInfo.desc}*\n\n` +
-      `• **Warna Unik:** \`${hexColor}\` • **Drop Rate:** **${rateText}**\n` +
+      `• **Warna Kategori:** \`${hexColor}\` • **Drop Rate:** **${rateText}**\n` +
       `• **Nilai Relik:** ${selectedInfo.value}\n` +
       `• **Status Kepemilikan:** ${ownerText}\n` +
       `• **Total Unit:** 1 / 1 per Server (Eksklusif ${selectedInfo.tier})\n` +
@@ -7374,7 +7350,7 @@ module.exports = {
       });
 
       const embed = new EmbedBuilder()
-        .setColor(relicObj.color || (relicObj.tier === 'MYTHIC' ? 0xFF007F : relicObj.tier === 'LEGENDARY' ? 0xFEE75C : 0x57F287))
+        .setColor(relicObj.color || TIER_COLORS[relicObj.tier] || 0x57F287)
         .setTitle('Relik Berhasil Diberikan / Dipulihkan')
         .setDescription(
           `Admin <@${interaction.user.id}> telah berhasil menambahkan relik ke inventaris <@${targetUser.id}>!\n\n` +
