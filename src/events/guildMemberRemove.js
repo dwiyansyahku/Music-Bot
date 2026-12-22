@@ -37,6 +37,18 @@ module.exports = {
       console.warn('[guildMemberRemove InviteTracker Error]:', inviteErr.message);
     }
 
+    // ─── FLAME STREAK: HAPUS DATA JIKA SALAH SATU PASANGAN KELUAR ───
+    try {
+      const { removeUserStreaks, updateLiveStreakLeaderboard } = require('../utils/streakHelper');
+      const { removedCount } = removeUserStreaks(userId, guildId);
+      if (removedCount > 0) {
+        console.log(`🔥 [Flame Streak] Menghapus ${removedCount} koneksi streak milik ${member.user?.tag || userId} karena keluar dari server ${guild.name}.`);
+        updateLiveStreakLeaderboard(client, guildId).catch(() => { });
+      }
+    } catch (streakErr) {
+      console.warn('[guildMemberRemove Streak Cleanup Error]:', streakErr.message);
+    }
+
     try {
       const cardsData = storage.read('cards');
       const guildCards = cardsData[guildId];

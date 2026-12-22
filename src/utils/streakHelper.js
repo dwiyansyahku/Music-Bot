@@ -310,6 +310,31 @@ function endStreak(pairKey) {
 }
 
 /**
+ * Hapus seluruh koneksi streak milik seorang user (misal saat member keluar/kick/ban dari server)
+ */
+function removeUserStreaks(userId, guildId = null) {
+  if (!userId) return { removedCount: 0, removedPairs: [] };
+  const streaks = getAllStreaks();
+  const removedPairs = [];
+
+  for (const [pairKey, s] of Object.entries(streaks)) {
+    if (!s) continue;
+    const isParticipant = s.user1Id === userId || s.user2Id === userId;
+    const sameGuild = !guildId || !s.guildId || s.guildId === guildId;
+    if (isParticipant && sameGuild) {
+      removedPairs.push(pairKey);
+      delete streaks[pairKey];
+    }
+  }
+
+  if (removedPairs.length > 0) {
+    saveAllStreaks(streaks);
+  }
+
+  return { removedCount: removedPairs.length, removedPairs };
+}
+
+/**
  * Hitung jumlah hari streak efektif untuk keperluan peringkat
  */
 function getEffectiveStreakDays(streak) {
@@ -1499,6 +1524,7 @@ module.exports = {
   acceptInvite,
   declineInvite,
   endStreak,
+  removeUserStreaks,
   reviveStreak,
   handleMessageStreak,
   checkStreakScheduler,
