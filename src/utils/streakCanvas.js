@@ -472,8 +472,10 @@ async function generateStreakBanner({
 } = {}) {
   const width = 1440;
   const height = 600;
-  const canvas = createCanvas(width, height);
+  const scale = 2 / 3; // Render fisik 960x400 px (hemat ~55% RAM & CPU, layout identik)
+  const canvas = createCanvas(Math.round(width * scale), Math.round(height * scale));
   const ctx = canvas.getContext('2d');
+  ctx.scale(scale, scale);
 
   const tier = getStreakTier(days);
   const milestoneActive = isMilestone || isMilestoneDay(days);
@@ -1069,8 +1071,10 @@ async function generateStreakLeaderboardBanner({
 } = {}) {
   const width = 1920;
   const height = 1080;
-  const canvas = createCanvas(width, height);
+  const scale = 2 / 3; // Render fisik 1280x720 px (hemat ~55% RAM & CPU, layout identik)
+  const canvas = createCanvas(Math.round(width * scale), Math.round(height * scale));
   const ctx = canvas.getContext('2d');
+  ctx.scale(scale, scale);
 
   // 1. Base Obsidian Dark Gradient
   const bgGrad = ctx.createLinearGradient(0, 0, width, height);
