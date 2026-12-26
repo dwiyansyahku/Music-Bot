@@ -20,6 +20,11 @@ process.env.YTDLP_DIR = path.join(process.cwd(), 'bin');
 
 // Anti-crash handlers
 process.on('unhandledRejection', (reason, promise) => {
+  const msg = reason?.message || String(reason || '');
+  if (msg.includes('Cannot perform IP discovery - socket closed')) {
+    console.warn('⚠️ [Voice] Transient UDP socket closed during IP discovery (auto-reconnecting).');
+    return;
+  }
   console.error('Unhandled Rejection at:', promise, 'reason:', reason);
 });
 process.on('uncaughtException', (err) => {
@@ -1639,6 +1644,14 @@ client.on('voiceStateUpdate', (oldState, newState) => {
       console.log(`[Voice Connection] State changed from "${oldVoiceState.status}" to "${newVoiceState.status}"`);
       if (newVoiceState.status === 'disconnected') {
         console.log(`[Voice Connection] Disconnected.`);
+      }
+    });
+    connection.on('error', (err) => {
+      const msg = err?.message || String(err || '');
+      if (msg.includes('Cannot perform IP discovery - socket closed')) {
+        console.warn(`⚠️ [Voice Connection] Socket UDP tertutup saat IP discovery (guild: ${guildId}).`);
+      } else {
+        console.warn(`⚠️ [Voice Connection] Error (guild: ${guildId}):`, msg);
       }
     });
   }
