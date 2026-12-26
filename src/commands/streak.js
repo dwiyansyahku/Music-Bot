@@ -85,6 +85,13 @@ module.exports = {
     ),
 
   async execute(interaction, client) {
+    if (!interaction.guild) {
+      return interaction.reply({
+        content: 'Perintah `/streak` hanya dapat digunakan di dalam server.',
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
     const subcommand = interaction.options.getSubcommand();
     const inviter = interaction.user;
     const guildId = interaction.guild.id;
